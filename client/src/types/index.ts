@@ -79,8 +79,8 @@ export interface Issue {
   status: IssueStatus;
   priority: IssuePriority;
   locationText?: string;
-  latitude?: number;
-  longitude?: number;
+  latitude?: number | null;
+  longitude?: number | null;
   ward?: string;
   isPublic: boolean;
   supportCount: number;

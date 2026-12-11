@@ -1,44 +1,43 @@
 const { prisma } = require('../../config/database');
-const { generateTrackingId } = require('../../utils/trackingId');
+const { createTrackedReport } = require('../../utils/trackingId');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const { recordAuditEvent } = require('../../middleware/auditLogger');
 
 async function createIssue(data, userId, ipAddress = null) {
-  const count = await prisma.issue.count();
-  const trackingId = generateTrackingId('ISS', count + 1);
+  return createTrackedReport(prisma, 'ISS', async (tx, trackingId) => {
+    const issue = await tx.issue.create({
+      data: {
+        trackingId,
+        title: data.title,
+        description: data.description,
+        category: data.category,
+        priority: data.priority || 'medium',
+        locationText: data.locationText || null,
+        latitude: data.latitude ?? null,
+        longitude: data.longitude ?? null,
+        ward: data.ward || null,
+        isPublic: data.isPublic !== undefined ? data.isPublic : true,
+        citizenId: userId,
+        departmentId: data.departmentId || null,
+        status: 'submitted',
+      },
+      include: {
+        citizen: { select: { id: true, name: true } },
+        department: { select: { id: true, name: true, slug: true } },
+      },
+    });
 
-  const issue = await prisma.issue.create({
-    data: {
-      trackingId,
-      title: data.title,
-      description: data.description,
-      category: data.category,
-      priority: data.priority || 'medium',
-      locationText: data.locationText || null,
-      latitude: data.latitude || null,
-      longitude: data.longitude || null,
-      ward: data.ward || null,
-      isPublic: data.isPublic !== undefined ? data.isPublic : true,
-      citizenId: userId,
-      departmentId: data.departmentId || null,
-      status: 'submitted',
-    },
-    include: {
-      citizen: { select: { id: true, name: true } },
-      department: { select: { id: true, name: true, slug: true } },
-    },
+    await recordAuditEvent({
+      userId,
+      action: 'ISSUE_CREATED',
+      entityType: 'issue',
+      entityId: issue.id,
+      details: { trackingId: issue.trackingId, title: issue.title, category: issue.category },
+      ipAddress,
+    }, tx);
+
+    return issue;
   });
-
-  await recordAuditEvent({
-    userId,
-    action: 'ISSUE_CREATED',
-    entityType: 'issue',
-    entityId: issue.id,
-    details: { trackingId: issue.trackingId, title: issue.title, category: issue.category },
-    ipAddress,
-  });
-
-  return issue;
 }
 
 async function listPublicIssues(filters = {}) {

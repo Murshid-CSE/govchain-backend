@@ -253,8 +253,8 @@ describe('Live PostgreSQL Database Integration Tests', () => {
         category: 'drainage',
         priority: 'high',
         locationText: 'Main Market Road, Ward 12',
-        latitude: 13.0827,
-        longitude: 80.2707,
+        latitude: 0,
+        longitude: 0,
         ward: 'Ward 12',
         isPublic: true,
       }),
@@ -264,6 +264,8 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.strictEqual(body.success, true);
     assert.ok(body.data.issue.trackingId.startsWith('ISS-'));
     assert.strictEqual(body.data.issue.category, 'drainage');
+    assert.strictEqual(body.data.issue.latitude, 0);
+    assert.strictEqual(body.data.issue.longitude, 0);
     createdIssueId = body.data.issue.id;
     createdIssueTrackingId = body.data.issue.trackingId;
   });
@@ -476,4 +478,24 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     });
     assert.strictEqual(leakedUser, null, 'Rolled-back record must not exist in PostgreSQL');
   });
+});
+
+it('commits concurrent reports with unique tracking IDs and rolls back an audit failure', async () => {
+  const { createIssue } = require('../src/modules/issues/issue.service');
+  const { createGrievance } = require('../src/modules/grievances/grievance.service');
+  const actor = jwt.decode(citizenToken).id;
+  const data = { title: 'Concurrency test', subject: 'Concurrency test', category: 'drainage',
+    description: 'Synthetic report in disposable test database' };
+  const reports = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+    (i % 2 ? createIssue : createGrievance)(data, actor)));
+  assert.equal(new Set(reports.map(report => report.trackingId)).size, 50);
+  assert.equal(await testPrisma.auditEvent.count({ where: {
+    entityId: { in: reports.map(report => report.id) }
+  } }), 50);
+  for (const [create, model] of [[createIssue, 'issue'], [createGrievance, 'grievance']]) {
+    const before = await testPrisma[model].count();
+    // The audit IP column rejects this value after the report insert.
+    await assert.rejects(create(data, actor, 'x'.repeat(300)));
+    assert.equal(await testPrisma[model].count(), before);
+  }
 });

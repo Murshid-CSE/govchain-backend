@@ -16,41 +16,43 @@ const { computeAuditHash, GENESIS_HASH } = require('../utils/hashChain');
  * @param {Object} [params.details] - Before/after data
  * @param {string} [params.ipAddress] - Client IP
  */
-async function recordAuditEvent({ userId = null, action, entityType, entityId, details = null, ipAddress = null }) {
-  await prisma.$transaction(async (tx) => {
-    // Serialize chain appends across API replicas until the transaction commits.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(71426091)`;
-    // Get the last event's hash for chaining
-    const lastEvent = await tx.auditEvent.findFirst({
-      orderBy: { id: 'desc' },
-      select: { hash: true },
-    });
+function recordAuditEvent(params, tx) {
+  return tx ? appendEvent(tx, params) : prisma.$transaction(client => appendEvent(client, params));
+}
 
-    const prevHash = lastEvent ? lastEvent.hash : GENESIS_HASH;
-    const timestamp = new Date();
+async function appendEvent(tx, { userId = null, action, entityType, entityId, details = null, ipAddress = null }) {
+  // Serialize chain appends across API replicas until the transaction commits.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(71426091)`;
+  // Get the last event's hash for chaining
+  const lastEvent = await tx.auditEvent.findFirst({
+    orderBy: { id: 'desc' },
+    select: { hash: true },
+  });
 
-    const hash = computeAuditHash({
-      timestamp: timestamp.toISOString(),
+  const prevHash = lastEvent ? lastEvent.hash : GENESIS_HASH;
+  const timestamp = new Date();
+
+  const hash = computeAuditHash({
+    timestamp: timestamp.toISOString(),
+    action,
+    entityType,
+    entityId: String(entityId),
+    details,
+    prevHash,
+  });
+
+  await tx.auditEvent.create({
+    data: {
+      timestamp,
+      userId,
       action,
       entityType,
       entityId: String(entityId),
-      details,
+      details: details || undefined,
+      ipAddress,
       prevHash,
-    });
-
-    await tx.auditEvent.create({
-      data: {
-        timestamp,
-        userId,
-        action,
-        entityType,
-        entityId: String(entityId),
-        details: details || undefined,
-        ipAddress,
-        prevHash,
-        hash,
-      },
-    });
+      hash,
+    },
   });
 }
 

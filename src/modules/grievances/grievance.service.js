@@ -1,5 +1,5 @@
 const { prisma } = require('../../config/database');
-const { generateTrackingId } = require('../../utils/trackingId');
+const { createTrackedReport } = require('../../utils/trackingId');
 const { buildPaginationMeta } = require('../../utils/pagination');
 const { recordAuditEvent } = require('../../middleware/auditLogger');
 const { SLA_HOURS } = require('../../config/constants');
@@ -12,44 +12,44 @@ function calculateSlaDeadline(priority) {
 }
 
 async function createGrievance(data, userId, ipAddress = null) {
-  const count = await prisma.grievance.count();
-  const trackingId = generateTrackingId('GRV', count + 1);
-  const priority = data.priority || 'medium';
-  const slaDeadline = calculateSlaDeadline(priority);
+  return createTrackedReport(prisma, 'GRV', async (tx, trackingId) => {
+    const priority = data.priority || 'medium';
+    const slaDeadline = calculateSlaDeadline(priority);
 
-  const grievance = await prisma.grievance.create({
-    data: {
-      trackingId,
-      citizenId: userId,
-      departmentId: data.departmentId || null,
-      category: data.category,
-      subject: data.subject,
-      description: data.description,
-      location: data.location || null,
-      priority,
-      slaDeadline,
-      status: 'submitted',
-    },
-    include: {
-      department: { select: { id: true, name: true, slug: true } },
-    },
+    const grievance = await tx.grievance.create({
+      data: {
+        trackingId,
+        citizenId: userId,
+        departmentId: data.departmentId || null,
+        category: data.category,
+        subject: data.subject,
+        description: data.description,
+        location: data.location || null,
+        priority,
+        slaDeadline,
+        status: 'submitted',
+      },
+      include: {
+        department: { select: { id: true, name: true, slug: true } },
+      },
+    });
+
+    await recordAuditEvent({
+      userId,
+      action: 'GRIEVANCE_FILED',
+      entityType: 'grievance',
+      entityId: grievance.id,
+      details: {
+        trackingId: grievance.trackingId,
+        subject: grievance.subject,
+        priority: grievance.priority,
+        slaDeadline: grievance.slaDeadline,
+      },
+      ipAddress,
+    }, tx);
+
+    return grievance;
   });
-
-  await recordAuditEvent({
-    userId,
-    action: 'GRIEVANCE_FILED',
-    entityType: 'grievance',
-    entityId: grievance.id,
-    details: {
-      trackingId: grievance.trackingId,
-      subject: grievance.subject,
-      priority: grievance.priority,
-      slaDeadline: grievance.slaDeadline,
-    },
-    ipAddress,
-  });
-
-  return grievance;
 }
 
 async function listGrievances(filters = {}) {
