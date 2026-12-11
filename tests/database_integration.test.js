@@ -253,8 +253,8 @@ describe('Live PostgreSQL Database Integration Tests', () => {
         category: 'drainage',
         priority: 'high',
         locationText: 'Main Market Road, Ward 12',
-        latitude: 13.0827,
-        longitude: 80.2707,
+        latitude: 0,
+        longitude: 0,
         ward: 'Ward 12',
         isPublic: true,
       }),
@@ -264,6 +264,8 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.strictEqual(body.success, true);
     assert.ok(body.data.issue.trackingId.startsWith('ISS-'));
     assert.strictEqual(body.data.issue.category, 'drainage');
+    assert.strictEqual(body.data.issue.latitude, 0);
+    assert.strictEqual(body.data.issue.longitude, 0);
     createdIssueId = body.data.issue.id;
     createdIssueTrackingId = body.data.issue.trackingId;
   });

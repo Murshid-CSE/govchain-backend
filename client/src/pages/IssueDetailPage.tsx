@@ -206,7 +206,7 @@ export const IssueDetailPage: React.FC = () => {
       </div>
 
       {/* Map Location Section */}
-      {issue.latitude && issue.longitude && (
+      {issue.latitude != null && issue.longitude != null && (
         <div className="civic-card-3d p-6 rounded-2xl border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <MapPin className="w-4 h-4 text-blue-600" />

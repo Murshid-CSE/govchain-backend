@@ -80,7 +80,7 @@ export const CivicMap: React.FC<CivicMapProps> = ({
     let hasValidPoints = false;
 
     issues.forEach((issue) => {
-      if (issue.latitude && issue.longitude) {
+      if (issue.latitude != null && issue.longitude != null) {
         hasValidPoints = true;
         bounds.extend([issue.latitude, issue.longitude]);
 
