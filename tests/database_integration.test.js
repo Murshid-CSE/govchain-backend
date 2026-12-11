@@ -479,3 +479,23 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.strictEqual(leakedUser, null, 'Rolled-back record must not exist in PostgreSQL');
   });
 });
+
+it('commits concurrent reports with unique tracking IDs and rolls back an audit failure', async () => {
+  const { createIssue } = require('../src/modules/issues/issue.service');
+  const { createGrievance } = require('../src/modules/grievances/grievance.service');
+  const actor = jwt.decode(citizenToken).id;
+  const data = { title: 'Concurrency test', subject: 'Concurrency test', category: 'drainage',
+    description: 'Synthetic report in disposable test database' };
+  const reports = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+    (i % 2 ? createIssue : createGrievance)(data, actor)));
+  assert.equal(new Set(reports.map(report => report.trackingId)).size, 50);
+  assert.equal(await testPrisma.auditEvent.count({ where: {
+    entityId: { in: reports.map(report => report.id) }
+  } }), 50);
+  for (const [create, model] of [[createIssue, 'issue'], [createGrievance, 'grievance']]) {
+    const before = await testPrisma[model].count();
+    // The audit IP column rejects this value after the report insert.
+    await assert.rejects(create(data, actor, 'x'.repeat(300)));
+    assert.equal(await testPrisma[model].count(), before);
+  }
+});
