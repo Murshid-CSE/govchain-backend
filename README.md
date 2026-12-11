@@ -2,6 +2,10 @@
 
 **[Open the staging demo](https://govchain-self.vercel.app)** · [Database readiness](https://govchain-api-ucoc.onrender.com/api/v1/health/ready) · [Release and failover checks](https://github.com/Murshid-CSE/govchain-backend/actions/runs/45544384995)
 
+[Track a submitted sample report](https://govchain-self.vercel.app/track/ISS-2026-24968183676) to see the citizen-facing result without creating an account. The live release check also registered a synthetic citizen, logged in, submitted the report and opened its tracking page.
+
+In a disposable PostgreSQL database, 50 concurrent submissions produced 50 distinct tracking IDs and 50 audit events. A forced audit failure rolled back issue and grievance creation in separate tests. The database unique constraint and a bounded retry handle ID collisions. [Read the integration test](tests/database_integration.test.js).
+
 This public demo runs on a free API instance that can sleep. Use public demonstration material for uploads. The two-replica HAProxy configuration and recovery procedure are documented in [the deployment guide](docs/DEPLOYMENT.md).
 
 
