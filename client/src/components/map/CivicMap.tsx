@@ -98,19 +98,22 @@ export const CivicMap: React.FC<CivicMapProps> = ({
 
         const marker = L.marker([issue.latitude, issue.longitude], { icon: customIcon });
 
-        const popupHtml = `
-          <div style="font-family: inherit; font-size: 13px; max-width: 220px;">
-            <div style="font-weight: 600; color: #0f172a; margin-bottom: 4px;">${issue.title}</div>
-            <div style="font-size: 11px; color: #64748b; margin-bottom: 6px;">${issue.locationText || 'Location recorded'}</div>
-            <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px;">
-              <span style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase;">${issue.category.replace(/_/g, ' ')}</span>
-              <span style="font-size: 11px; font-weight: 600; color: ${markerColor}; text-transform: capitalize;">${issue.status.replace(/_/g, ' ')}</span>
-            </div>
-            <a href="/issues/${issue.id}" style="display: inline-block; font-size: 11px; color: #2563eb; font-weight: 600; text-decoration: none;">View details &rarr;</a>
-          </div>
-        `;
-
-        marker.bindPopup(popupHtml);
+        const popup = document.createElement('div');
+        popup.className = 'grid gap-1 text-xs';
+        const title = document.createElement('strong');
+        title.textContent = issue.title;
+        const location = document.createElement('span');
+        location.textContent = issue.locationText || 'Location recorded';
+        const status = document.createElement('span');
+        status.style.color = markerColor;
+        status.textContent = [issue.category, issue.status]
+          .map(value => value.replace(/_/g, ' '))
+          .join(' · ');
+        const link = document.createElement('a');
+        link.href = '/issues/' + encodeURIComponent(issue.id);
+        link.textContent = 'View details →';
+        popup.append(title, location, status, link);
+        marker.bindPopup(popup);
         markersLayerRef.current?.addLayer(marker);
       }
     });
