@@ -2,6 +2,7 @@ const { z } = require('zod');
 const { ISSUE_CATEGORIES, ISSUE_STATUSES } = require('../../config/constants');
 
 const createIssueSchema = z.object({
+  attachmentReceipts: z.array(z.string().min(1).max(4096)).max(5).optional(),
   title: z.string().min(5, 'Title must be at least 5 characters').max(255),
   description: z.string().min(10, 'Description must be at least 10 characters'),
   category: z.enum(ISSUE_CATEGORIES),

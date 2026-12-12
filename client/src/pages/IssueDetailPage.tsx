@@ -154,6 +154,22 @@ export const IssueDetailPage: React.FC = () => {
           {issue.description}
         </p>
 
+        {issue.attachments?.some(file => file.storagePath) && (
+          <section aria-label="Report attachments">
+            <h2 className="font-semibold">Evidence attachments</h2>
+            <ul>
+              {issue.attachments.filter(file => file.storagePath).map(file => (
+                <li key={file.id}>
+                  <a className="text-blue-700 underline" target="_blank" rel="noopener noreferrer"
+                    href={new URL(file.storagePath!, new URL(import.meta.env.VITE_API_BASE_URL || '/api/v1', window.location.origin)).href}>
+                    {file.originalName}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Metadata info grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100 text-xs text-slate-600">
           <div className="flex items-center">

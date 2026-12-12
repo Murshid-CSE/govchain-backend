@@ -3,11 +3,18 @@ const { createTrackedReport } = require('../../utils/trackingId');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const { recordAuditEvent } = require('../../middleware/auditLogger');
 
+const { readReceipt } = require('../../utils/uploadReceipt');
+
 async function createIssue(data, userId, ipAddress = null) {
+  const attachments = (data.attachmentReceipts || []).map(token => {
+    const { filename, originalName, mimeType, sizeBytes, url } = readReceipt(token, userId);
+    return { filename, originalName, mimeType, sizeBytes, storagePath: url, isPublic: data.isPublic ?? true };
+  });
   return createTrackedReport(prisma, 'ISS', async (tx, trackingId) => {
     const issue = await tx.issue.create({
       data: {
         trackingId,
+        attachments: attachments.length ? { create: attachments } : undefined,
         title: data.title,
         description: data.description,
         category: data.category,

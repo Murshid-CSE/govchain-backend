@@ -87,12 +87,19 @@ export const ReportIssuePage: React.FC = () => {
     setFormError(null);
     try {
       // Optional photo upload if user attached files
+      let attachmentReceipts: string[] = [];
       if (selectedFiles.length > 0) {
-        await api.uploadFiles<{ files: any[] }>(selectedFiles);
+        const uploaded = await api.uploadFiles<{ files: { receipt: string }[] }>(selectedFiles);
+        const files = uploaded.data?.files;
+        if (!files || files.length !== selectedFiles.length || files.some(file => !file.receipt)) {
+          throw new Error('The evidence upload could not be confirmed. Please try again.');
+        }
+        attachmentReceipts = files.map(file => file.receipt);
       }
 
       // Submit issue to backend
       const payload: any = {
+        attachmentReceipts,
         title: title.trim(),
         description: description.trim(),
         category,
