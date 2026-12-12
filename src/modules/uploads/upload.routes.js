@@ -7,6 +7,7 @@ const { authenticate } = require('../../middleware/auth');
 const { uploadLimiter } = require('../../middleware/rateLimiter');
 const { sendSuccess, sendError } = require('../../utils/apiResponse');
 
+const { issueReceipt } = require('../../utils/uploadReceipt');
 const { uploadToStorage } = require('../../utils/neonStorage');
 
 // Upload single or multiple files (authenticated)
@@ -31,13 +32,14 @@ router.post(
               await fs.promises.unlink(file.path);
             }
           }
-          return {
+          const metadata = {
             filename: file.filename,
             originalName: file.originalname,
             mimeType: file.mimetype,
             sizeBytes: file.size,
             url,
           };
+          return { ...metadata, receipt: issueReceipt(req.user.id, metadata) };
         })
       );
 

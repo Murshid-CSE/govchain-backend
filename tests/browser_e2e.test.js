@@ -240,6 +240,11 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     const descInput = page.locator('textarea').first();
     await descInput.fill('Deep road crater causing traffic disruption and severe hazard to two-wheelers during night.');
 
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jO1sAAAAASUVORK5CYII=', 'base64');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'test-pixel.png', mimeType: 'image/png', buffer: pixel,
+    });
+
     // Click "Review & Confirm Report"
     const reviewBtn = page.locator('button:has-text("Review & Confirm Report")').first();
     await reviewBtn.click();
@@ -247,12 +252,19 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     // Review Modal should appear
     await page.getByText('Confirm Report Submission').waitFor({ state: 'visible', timeout: 5000 });
     const confirmBtn = page.locator('button:has-text("Confirm & Submit")').first();
+    const created = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/issues'));
     await confirmBtn.click();
-
-    // Verify submission succeeds and renders success screen with tracking ID
-    await page.getByText(/ISS-2026-/).first().waitFor({ state: 'visible', timeout: 10000 });
-    const content = await page.content();
-    assert.ok(content.includes('ISS-2026-'), 'Submitted report must generate sequential tracking reference');
+    const response = await created;
+    assert.equal(response.status(), 201);
+    const issue = (await response.json()).data.issue;
+    assert.match(issue.trackingId, /^ISS-\d{4}-\d{11}$/);
+    await page.getByText(issue.trackingId, {exact:true}).waitFor();
+    await page.goto(`${FRONTEND_URL}/issues/${issue.id}`);
+    const attachment = page.getByRole('link', {name:'test-pixel.png'});
+    await attachment.waitFor();
+    const downloaded = await page.request.get(new URL(await attachment.getAttribute('href'), page.url()).href);
+    assert.equal(downloaded.status(), 200);
+    assert.deepEqual(await downloaded.body(), pixel);
 
     await context.close();
   });

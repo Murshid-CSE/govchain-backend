@@ -56,6 +56,7 @@ export interface IssueAttachment {
   mimeType: string;
   sizeBytes: number;
   url?: string;
+  storagePath?: string;
 }
 
 export interface IssueComment {
