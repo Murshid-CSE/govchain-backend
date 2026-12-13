@@ -51,7 +51,7 @@ function computeAuditHash({ timestamp, action, entityType, entityId, details, pr
  * @param {Array} events - Ordered audit events from DB
  * @returns {{ valid: boolean, brokenAt: number|null, message: string }}
  */
-function verifyChain(events) {
+function verifyChain(events, previous = null, legacyPrefix = true) {
   if (!events || events.length === 0) {
     return { valid: true, brokenAt: null, message: 'Empty chain is valid' };
   }
@@ -61,7 +61,7 @@ function verifyChain(events) {
     const event = events[i];
 
     // Check prev_hash linkage
-    if (i === 0) {
+    if (i === 0 && !previous) {
       if (event.prevHash !== GENESIS_HASH) {
         return {
           valid: false,
@@ -70,7 +70,7 @@ function verifyChain(events) {
         };
       }
     } else {
-      if (event.prevHash !== events[i - 1].hash) {
+      if (event.prevHash !== (i === 0 ? previous.hash : events[i - 1].hash)) {
         return {
           valid: false,
           brokenAt: Number(event.id),
@@ -92,7 +92,7 @@ function verifyChain(events) {
 
     if (computeAuditHash(payload) !== event.hash) {
       // Existing chains can have a v1 prefix. Never downgrade after the first v2 event.
-      if (legacyEvents === i && legacyHash(payload) === event.hash) {
+      if (legacyPrefix && legacyEvents === i && legacyHash(payload) === event.hash) {
         legacyEvents++;
         continue;
       }

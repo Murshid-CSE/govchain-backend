@@ -458,6 +458,18 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.ok(body.data.totalEvents >= 8);
   });
 
+  it('verifies a ledger spanning multiple read batches', async () => {
+    const { recordAuditEvent } = require('../src/middleware/auditLogger');
+    for (let i = 0; i < 257; i++) {
+      await recordAuditEvent({ action: 'BATCH_TEST', entityType: 'test', entityId: String(i) });
+    }
+    const response = await fetch(`${baseUrl}/api/v1/audit/verify`);
+    const { data } = await response.json();
+    assert.equal(data.valid, true);
+    assert.equal(data.totalEvents, await testPrisma.auditEvent.count());
+    assert.ok(data.totalEvents > 256);
+  });
+
   // 8. Database Transaction Behavior & Rollback
   // ----------------------------------------------------
   it('8.1 should rollback database state when a transaction fails mid-way', async () => {

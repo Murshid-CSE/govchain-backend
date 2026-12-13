@@ -123,5 +123,8 @@ it('accepts historical v1 records only before the v2 boundary', () => {
   const second = { ...legacy(first.hash), id: 2 };
   second.hash = computeAuditHash(second);
   assert.equal(verifyChain([first, second]).legacyEvents, 1);
+  assert.equal(verifyChain([second], first).valid, true);
+  assert.equal(verifyChain([second], second).valid, false);
+  assert.equal(verifyChain([legacy(second.hash)], second, false).valid, false);
   assert.equal(verifyChain([first, second, legacy(second.hash)]).valid, false);
 });

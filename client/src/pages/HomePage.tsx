@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../i18n/LanguageContext';
 import { api } from '../api/client';
@@ -20,6 +20,7 @@ import {
 
 export const HomePage: React.FC = () => {
   const { t } = useLanguage();
+  const currentLoad = useRef<AbortController | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [waking, setWaking] = useState(false);
   const [showMap, setShowMap] = useState(false);
@@ -35,6 +36,7 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     const controller = new AbortController();
+    currentLoad.current = controller;
     const options = { signal: controller.signal };
     const timer = window.setTimeout(() => setWaking(true), 3000);
     async function loadData() {
@@ -129,7 +131,7 @@ export const HomePage: React.FC = () => {
               <AlertCircle className="w-4 h-4 text-blue-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.totalIssues}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.totalIssues}
             </div>
             <span className="text-xs text-slate-500">Documented on platform</span>
           </div>
@@ -140,7 +142,7 @@ export const HomePage: React.FC = () => {
               <FileCheck2 className="w-4 h-4 text-indigo-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.departmentsCount}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.departmentsCount}
             </div>
             <span className="text-xs text-slate-500">Active public bodies</span>
           </div>
@@ -151,7 +153,7 @@ export const HomePage: React.FC = () => {
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.resolvedIssues}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.resolvedIssues}
             </div>
             <span className="text-xs text-slate-500">Resolved among recent reports</span>
           </div>
@@ -162,8 +164,8 @@ export const HomePage: React.FC = () => {
               <Lock className="w-4 h-4 text-teal-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900 flex items-center gap-1.5">
-              <span>{isLoading ? 'Checking…' : stats.auditValid === null ? 'Unavailable' : stats.auditValid ? 'Verified' : 'Discrepancy'}</span>
-              {stats.auditValid === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
+              <span>{isLoading ? 'Checking…' : error || stats.auditValid === null ? 'Unavailable' : stats.auditValid ? 'Verified' : 'Discrepancy'}</span>
+              {!error && stats.auditValid === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
             </div>
             <span className="text-xs text-slate-500">SHA-256 ledger verification</span>
           </div>
@@ -190,7 +192,12 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
 
-        {waking && <p role="status">Connecting to the civic service. The first visit may take about a minute.</p>}
+        {waking && <p role="status">Connecting to the civic service. The first visit may take about a minute. <button className="underline" onClick={() => {
+          currentLoad.current?.abort();
+          setWaking(false);
+          setIsLoading(false);
+          setError('Loading cancelled.');
+        }}>Cancel loading</button></p>}
         {error && <div role="alert">
           <ErrorBanner message={error} />
           <button className="underline" onClick={() => setAttempt(value => value + 1)}>Retry loading reports</button>

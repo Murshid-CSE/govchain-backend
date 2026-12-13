@@ -47,6 +47,24 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
   // -------------------------------------------------------------
   // Journey 1: Public Visitor (Desktop & Mobile Viewports)
   // -------------------------------------------------------------
+  test('Unavailable statistics show no false zero and retry recovers', async () => {
+    const page = await browser.newPage();
+    try {
+      const pattern = '**/issues?limit=6';
+      await page.route(pattern, route => route.fulfill({ status: 503 }));
+      await page.goto(FRONTEND_URL);
+      const retry = page.getByRole('button', { name: 'Retry loading reports' });
+      await retry.waitFor({ timeout: 8000 });
+      assert.ok(await page.getByText('Unavailable', { exact: true }).count() >= 3);
+      await page.unroute(pattern);
+      await retry.click();
+      await page.locator('a[href^="/issues/"]').first().waitFor({ timeout: 8000 });
+      assert.equal(await retry.count(), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
   test('Tile outage preserves access to recent reports', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
