@@ -184,3 +184,9 @@ Detailed step-by-step production setup is documented in [`docs/DEPLOYMENT.md`](d
 ## License
 
 ISC License. Open for public civic benefit.
+
+### Retry and ledger compatibility
+
+Reuse the same optional submissionId (UUID) when retrying a report with the same account and body. The server serializes retries in PostgreSQL and rejects changed content under an existing key with HTTP 409. The form retains the key and successful attachment receipts while mounted. Refreshing or leaving the form loses that retry state. An upload can outlive a failed report.
+
+Task writes and their audit events commit together. New event hashes cover the actor and recursively sorted details. The verifier accepts a legacy prefix and reports its length. Earlier hashes cannot retroactively protect fields they omitted. This is a tamper-evident database log with no independent external anchor. Before rollout, back up and verify the ledger. Once v2 writes begin, retain the v2 verifier and writer during rollback to avoid invalidating the chain.

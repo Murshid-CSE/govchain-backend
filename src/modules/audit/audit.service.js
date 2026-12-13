@@ -34,8 +34,8 @@ async function getEntityAuditTrail(entityType, entityId) {
     });
 
     return serializeBigInt(events);
-  } catch (err) {
-    return [];
+  } catch (cause) {
+    throw Object.assign(new Error("Audit activity unavailable", { cause }), { statusCode: 503 });
   }
 }
 
@@ -50,8 +50,8 @@ async function getRecentActivity(limit = 50) {
     });
 
     return serializeBigInt(events);
-  } catch (err) {
-    return [];
+  } catch (cause) {
+    throw Object.assign(new Error("Audit activity unavailable", { cause }), { statusCode: 503 });
   }
 }
 

@@ -126,6 +126,7 @@ async function main() {
   let prevHash = GENESIS_HASH;
   const genesisTimestamp = new Date();
   const genesisHash = computeAuditHash({
+    userId: admin.id,
     timestamp: genesisTimestamp.toISOString(),
     action: 'SYSTEM_INITIALIZED',
     entityType: 'system',

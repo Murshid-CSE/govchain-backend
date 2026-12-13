@@ -22,7 +22,7 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<ApiResponse<T>> {
-  const { timeoutMs = 15000, headers = {}, ...rest } = options;
+  const { timeoutMs = 45000, headers = {}, ...rest } = options;
 
   const token = localStorage.getItem('govchain_token');
   const reqHeaders: Record<string, string> = {
@@ -44,10 +44,8 @@ export async function apiRequest<T>(
     const res = await fetch(url, {
       ...rest,
       headers: reqHeaders,
-      signal: controller.signal,
+      signal: rest.signal ? AbortSignal.any([rest.signal, controller.signal]) : controller.signal,
     });
-
-    clearTimeout(timeoutId);
 
     const isJson = res.headers.get('content-type')?.includes('application/json');
     const data = isJson ? await res.json() : null;
@@ -65,7 +63,6 @@ export async function apiRequest<T>(
 
     return data as ApiResponse<T>;
   } catch (err: unknown) {
-    clearTimeout(timeoutId);
     if (err instanceof ApiError) {
       throw err;
     }
@@ -76,13 +73,19 @@ export async function apiRequest<T>(
       (err as Error)?.message || 'Network error occurred while connecting to GovChain API',
       0
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 // Convenience methods
 export const api = {
   get: <T>(endpoint: string, options?: RequestOptions) =>
-    apiRequest<T>(endpoint, { method: 'GET', ...options }),
+    apiRequest<T>(endpoint, { method: 'GET', ...options }).catch(async error => {
+      if (options?.signal?.aborted || ![0, 408, 502, 503, 504].includes(error.statusCode)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 800));
+      return apiRequest<T>(endpoint, { method: 'GET', ...options });
+    }),
 
   post: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
     apiRequest<T>(endpoint, {
@@ -114,6 +117,7 @@ export const api = {
       method: 'POST',
       headers: reqHeaders,
       body: formData,
+      signal: AbortSignal.timeout(45000),
     });
 
     const data = await res.json();

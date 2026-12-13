@@ -17,7 +17,7 @@ const GENESIS_HASH = '0'.repeat(64);
  * @param {string} params.prevHash - Hash of the previous event
  * @returns {string} SHA-256 hex digest
  */
-function computeAuditHash({ timestamp, action, entityType, entityId, details, prevHash }) {
+function legacyHash({ timestamp, action, entityType, entityId, details, prevHash }) {
   const canonical = JSON.stringify({
     timestamp,
     action,
@@ -30,6 +30,22 @@ function computeAuditHash({ timestamp, action, entityType, entityId, details, pr
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
+// Serialize JSON values recursively. Array order carries meaning.
+function canonicalJSON(value) {
+  return JSON.stringify(value, (_, item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
+
+function computeAuditHash({ timestamp, action, entityType, entityId, details, prevHash, userId }) {
+  const payload = canonicalJSON({
+    version: 2, timestamp, action, entityType, entityId,
+    details: details ?? null, userId: userId ?? null, prevHash,
+  });
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
 /**
  * Verify a chain of audit events
  * @param {Array} events - Ordered audit events from DB
@@ -40,6 +56,7 @@ function verifyChain(events) {
     return { valid: true, brokenAt: null, message: 'Empty chain is valid' };
   }
 
+  let legacyEvents = 0;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
 
@@ -63,16 +80,22 @@ function verifyChain(events) {
     }
 
     // Recompute and verify hash
-    const recomputed = computeAuditHash({
+    const payload = {
+      userId: event.userId,
       timestamp: event.timestamp.toISOString(),
       action: event.action,
       entityType: event.entityType,
       entityId: event.entityId,
       details: event.details,
       prevHash: event.prevHash,
-    });
+    };
 
-    if (recomputed !== event.hash) {
+    if (computeAuditHash(payload) !== event.hash) {
+      // Existing chains can have a v1 prefix. Never downgrade after the first v2 event.
+      if (legacyEvents === i && legacyHash(payload) === event.hash) {
+        legacyEvents++;
+        continue;
+      }
       return {
         valid: false,
         brokenAt: Number(event.id),
@@ -81,7 +104,7 @@ function verifyChain(events) {
     }
   }
 
-  return { valid: true, brokenAt: null, message: `Chain of ${events.length} events is intact` };
+  return { valid: true, legacyEvents, brokenAt: null, message: `Chain of ${events.length} events is intact` };
 }
 
 module.exports = { computeAuditHash, verifyChain, GENESIS_HASH };

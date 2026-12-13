@@ -40,16 +40,15 @@ async function createTask(data, userId, ipAddress = null) {
       });
     }
 
+    await recordAuditEvent({
+      userId,
+      action: 'TASK_CREATED',
+      entityType: 'task',
+      entityId: newTask.id,
+      details: { title: newTask.title, status: newTask.status, issueId: newTask.issueId },
+      ipAddress,
+    }, tx);
     return newTask;
-  });
-
-  await recordAuditEvent({
-    userId,
-    action: 'TASK_CREATED',
-    entityType: 'task',
-    entityId: task.id,
-    details: { title: task.title, status: task.status, issueId: task.issueId },
-    ipAddress,
   });
 
   return task;
@@ -111,24 +110,25 @@ async function getTaskById(id) {
 }
 
 async function updateTaskStatus(id, userId, { status, note }, ipAddress = null) {
-  const currentTask = await prisma.task.findUnique({ where: { id } });
-
-  if (!currentTask) {
-    const error = new Error('Task not found');
-    error.statusCode = 404;
-    throw error;
-  }
-
-  const fromStatus = currentTask.status;
-  const isCompleted = status === 'completed';
-
-  const updatedTask = await prisma.$transaction(async (tx) => {
-    const task = await tx.task.update({
-      where: { id },
+  return prisma.$transaction(async (tx) => {
+    const currentTask = await tx.task.findUnique({ where: { id } });
+    if (!currentTask) {
+      throw Object.assign(new Error('Task not found'), { statusCode: 404 });
+    }
+    const fromStatus = currentTask.status;
+    const isCompleted = status === 'completed';
+    const changed = await tx.task.updateMany({
+      where: { id, status: fromStatus, updatedAt: currentTask.updatedAt },
       data: {
         status,
         completedAt: isCompleted ? new Date() : null,
       },
+    });
+    if (!changed.count) {
+      throw Object.assign(new Error('Task changed. Refresh before updating.'), { statusCode: 409 });
+    }
+    const task = await tx.task.findUniqueOrThrow({
+      where: { id },
       include: {
         department: { select: { id: true, name: true } },
         assignee: { select: { id: true, name: true } },
@@ -154,19 +154,16 @@ async function updateTaskStatus(id, userId, { status, note }, ipAddress = null) 
       });
     }
 
+    await recordAuditEvent({
+      userId,
+      action: 'TASK_STATUS_CHANGED',
+      entityType: 'task',
+      entityId: id,
+      details: { fromStatus, toStatus: status, note },
+      ipAddress,
+    }, tx);
     return task;
   });
-
-  await recordAuditEvent({
-    userId,
-    action: 'TASK_STATUS_CHANGED',
-    entityType: 'task',
-    entityId: id,
-    details: { fromStatus, toStatus: status, note },
-    ipAddress,
-  });
-
-  return updatedTask;
 }
 
 async function getMyTasks(userId) {

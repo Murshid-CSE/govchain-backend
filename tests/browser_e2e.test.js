@@ -47,6 +47,19 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
   // -------------------------------------------------------------
   // Journey 1: Public Visitor (Desktop & Mobile Viewports)
   // -------------------------------------------------------------
+  test('Tile outage preserves access to recent reports', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+      await page.goto(FRONTEND_URL);
+      await page.getByRole('button', { name: 'Show recent reports on OpenStreetMap' }).click();
+      await page.getByText(/Map tiles unavailable/).waitFor({ timeout: 8000 });
+      assert.ok(await page.getByText('View all reports on map').isVisible());
+    } finally {
+      await page.close();
+    }
+  });
+
   test('1.1 Public Landing Page should render live platform statistics without console errors', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();

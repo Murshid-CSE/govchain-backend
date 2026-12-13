@@ -3,16 +3,35 @@ const { createTrackedReport } = require('../../utils/trackingId');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const { recordAuditEvent } = require('../../middleware/auditLogger');
 
+const { v5: uuidv5 } = require('uuid');
+const { createHash } = require('node:crypto');
 const { readReceipt } = require('../../utils/uploadReceipt');
 
 async function createIssue(data, userId, ipAddress = null) {
-  const attachments = (data.attachmentReceipts || []).map(token => {
-    const { filename, originalName, mimeType, sizeBytes, url } = readReceipt(token, userId);
-    return { filename, originalName, mimeType, sizeBytes, storagePath: url, isPublic: data.isPublic ?? true };
-  });
+  // Derive a stable, account-scoped primary key without changing legacy issue IDs.
+  const issueId = data.submissionId ? uuidv5(data.submissionId, userId) : undefined;
+  const fingerprint = issueId ? createHash('sha256').update(JSON.stringify(data)).digest('hex') : undefined;
   return createTrackedReport(prisma, 'ISS', async (tx, trackingId) => {
+    if (issueId) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${issueId}, 1))`;
+      const prior = await tx.issue.findUnique({ where: { id: issueId } });
+      if (prior) {
+        const event = await tx.auditEvent.findFirst({
+          where: { entityId: issueId, action: 'ISSUE_CREATED' },
+        });
+        if (prior.citizenId !== userId || event?.details?.fingerprint !== fingerprint) {
+          throw Object.assign(new Error('Submission already used for a different report'), { statusCode: 409 });
+        }
+        return prior;
+      }
+    }
+    const attachments = (data.attachmentReceipts || []).map(token => {
+      const { filename, originalName, mimeType, sizeBytes, url } = readReceipt(token, userId);
+      return { filename, originalName, mimeType, sizeBytes, storagePath: url, isPublic: data.isPublic ?? true };
+    });
     const issue = await tx.issue.create({
       data: {
+        id: issueId,
         trackingId,
         attachments: attachments.length ? { create: attachments } : undefined,
         title: data.title,
@@ -39,7 +58,7 @@ async function createIssue(data, userId, ipAddress = null) {
       action: 'ISSUE_CREATED',
       entityType: 'issue',
       entityId: issue.id,
-      details: { trackingId: issue.trackingId, title: issue.title, category: issue.category },
+      details: { ...(fingerprint && { fingerprint }), trackingId: issue.trackingId, title: issue.title, category: issue.category },
       ipAddress,
     }, tx);
 
