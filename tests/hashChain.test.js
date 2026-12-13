@@ -102,3 +102,29 @@ describe('Cryptographic Hash Chain', () => {
     assert.strictEqual(result.brokenAt, 2);
   });
 });
+
+it('covers nested changes, actor and array order while ignoring object insertion order', () => {
+  const hash = (details, userId = 'one') => computeAuditHash({ details, userId, prevHash: GENESIS_HASH });
+  const first = hash({ item: { status: 'open', ids: [1, 2] } });
+  assert.equal(first, hash({ item: { ids: [1, 2], status: 'open' } }));
+  assert.notEqual(first, hash({ item: { status: 'closed', ids: [1, 2] } }));
+  assert.notEqual(first, hash({ item: { status: 'open', ids: [2, 1] } }));
+  assert.notEqual(first, hash({ item: { status: 'open', ids: [1, 2] } }, 'two'));
+});
+
+it('accepts historical v1 records only before the v2 boundary', () => {
+  const legacy = (prevHash) => {
+    const timestamp = new Date('2026-01-01T00:00:00Z');
+    const payload = { timestamp, action: 'CREATE', entityType: 'task', entityId: '1', details: null, prevHash };
+    const hash = require('node:crypto').createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    return { ...payload, hash, id: 1 };
+  };
+  const first = legacy(GENESIS_HASH);
+  const second = { ...legacy(first.hash), id: 2 };
+  second.hash = computeAuditHash(second);
+  assert.equal(verifyChain([first, second]).legacyEvents, 1);
+  assert.equal(verifyChain([second], first).valid, true);
+  assert.equal(verifyChain([second], second).valid, false);
+  assert.equal(verifyChain([legacy(second.hash)], second, false).valid, false);
+  assert.equal(verifyChain([first, second, legacy(second.hash)]).valid, false);
+});

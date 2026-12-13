@@ -371,6 +371,19 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.strictEqual(body.data.task.title, 'Dispatch drain desilting suction truck');
   });
 
+  it('rolls back task creation and status changes when the audit append fails', async () => {
+    const service = require('../src/modules/tasks/task.service');
+    const actor = jwt.decode(officialToken).id;
+    const task = await testPrisma.task.findFirstOrThrow({ where: { issueId: createdIssueId } });
+    const before = await testPrisma.taskEvent.count();
+    const invalidIp = 'x'.repeat(300);
+    await assert.rejects(service.createTask({ title: 'Rollback probe' }, actor, invalidIp));
+    await assert.rejects(service.updateTaskStatus(task.id, actor, { status: 'completed' }, invalidIp));
+    assert.equal(await testPrisma.taskEvent.count(), before);
+    assert.equal((await testPrisma.task.findUniqueOrThrow({ where: { id: task.id } })).status, task.status);
+    assert.equal(await testPrisma.task.count({ where: { title: 'Rollback probe' } }), 0);
+  });
+
   it('6.2 should create a public civic poll with options and record a vote', async () => {
     const startsAt = new Date();
     const endsAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
@@ -445,6 +458,18 @@ describe('Live PostgreSQL Database Integration Tests', () => {
     assert.ok(body.data.totalEvents >= 8);
   });
 
+  it('verifies a ledger spanning multiple read batches', async () => {
+    const { recordAuditEvent } = require('../src/middleware/auditLogger');
+    for (let i = 0; i < 257; i++) {
+      await recordAuditEvent({ action: 'BATCH_TEST', entityType: 'test', entityId: String(i) });
+    }
+    const response = await fetch(`${baseUrl}/api/v1/audit/verify`);
+    const { data } = await response.json();
+    assert.equal(data.valid, true);
+    assert.equal(data.totalEvents, await testPrisma.auditEvent.count());
+    assert.ok(data.totalEvents > 256);
+  });
+
   // 8. Database Transaction Behavior & Rollback
   // ----------------------------------------------------
   it('8.1 should rollback database state when a transaction fails mid-way', async () => {
@@ -498,4 +523,15 @@ it('commits concurrent reports with unique tracking IDs and rolls back an audit 
     await assert.rejects(create(data, actor, 'x'.repeat(300)));
     assert.equal(await testPrisma[model].count(), before);
   }
+});
+
+it('replays one report after concurrent submissions and rejects changed input', async () => {
+  const { createIssue } = require('../src/modules/issues/issue.service');
+  const user = jwt.decode(citizenToken).id;
+  const data = { submissionId: require('node:crypto').randomUUID(), title: 'Repeated delivery',
+    category: 'drainage', description: 'One logical operation' };
+  const results = await Promise.all(Array.from({ length: 4 }, () => createIssue(data, user)));
+  assert.equal(new Set(results.map(row => row.id)).size, 1);
+  assert.equal(await testPrisma.auditEvent.count({ where: { entityId: results[0].id } }), 1);
+  await assert.rejects(createIssue({ ...data, title: 'Changed' }, user), { statusCode: 409 });
 });

@@ -47,6 +47,37 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
   // -------------------------------------------------------------
   // Journey 1: Public Visitor (Desktop & Mobile Viewports)
   // -------------------------------------------------------------
+  test('Unavailable statistics show no false zero and retry recovers', async () => {
+    const page = await browser.newPage();
+    try {
+      const pattern = '**/issues?limit=6';
+      await page.route(pattern, route => route.fulfill({ status: 503 }));
+      await page.goto(FRONTEND_URL);
+      const retry = page.getByRole('button', { name: 'Retry loading reports' });
+      await retry.waitFor({ timeout: 8000 });
+      assert.ok(await page.getByText('Unavailable', { exact: true }).count() >= 3);
+      await page.unroute(pattern);
+      await retry.click();
+      await page.locator('a[href^="/issues/"]').first().waitFor({ timeout: 8000 });
+      assert.equal(await retry.count(), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('Tile outage preserves access to recent reports', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+      await page.goto(FRONTEND_URL);
+      await page.getByRole('button', { name: 'Show recent reports on OpenStreetMap' }).click();
+      await page.getByText(/Map tiles unavailable/).waitFor({ timeout: 8000 });
+      assert.ok(await page.getByText('View all reports on map').isVisible());
+    } finally {
+      await page.close();
+    }
+  });
+
   test('1.1 Public Landing Page should render live platform statistics without console errors', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
@@ -76,27 +107,27 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     await context.close();
   });
 
-  test('1.2 Mobile Viewport (375px) should render mobile menu without horizontal overflow', async () => {
-    const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
-    const page = await context.newPage();
-
-    await page.goto(`${FRONTEND_URL}/`, { waitUntil: 'networkidle' });
-
-    // Verify no horizontal overflow
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(scrollWidth <= 376, `Scroll width (${scrollWidth}px) should not exceed 375px viewport`);
-
-    // Verify mobile hamburger button is visible
-    const hamburgerBtn = page.locator('button[aria-label="Toggle mobile menu"]');
-    await hamburgerBtn.waitFor({ state: 'visible', timeout: 5000 });
-    await hamburgerBtn.click();
-
-    // Verify mobile drawer navigation links appear
-    const mobileNavLink = page.locator('.md\\:hidden a[href="/issues"]');
-    await mobileNavLink.waitFor({ state: 'visible', timeout: 5000 });
-
-    await context.close();
-  });
+  for (const width of [375, 768, 1024]) {
+    test(`1.2 Compact navigation fits at ${width}px before and after opening`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      try {
+        await page.goto(FRONTEND_URL, { waitUntil: 'networkidle' });
+        const toggle = page.getByRole('button', { name: 'Toggle mobile menu' });
+        await toggle.waitFor({ state: 'visible', timeout: 5000 });
+        for (const expanded of [false, true]) {
+          if (expanded) {
+            await toggle.click();
+            await page.locator('#mobile-navigation a[href="/issues"]').waitFor({ timeout: 5000 });
+          }
+          assert.strictEqual(await toggle.getAttribute('aria-expanded'), String(expanded));
+          const actual = await page.evaluate(() => document.documentElement.scrollWidth);
+          assert.ok(actual <= width, `Page width ${actual} exceeds ${width}px`);
+        }
+      } finally {
+        await page.close();
+      }
+    });
+  }
 
   test('1.3 Civic Map and Public Issues explorer should render OpenStreetMap attribution and filter controls', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });

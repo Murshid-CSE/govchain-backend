@@ -27,6 +27,8 @@ export const ReportIssuePage: React.FC = () => {
   const [locationText, setLocationText] = useState('');
   const [ward, setWard] = useState('');
   const [locationCoords, setLocationCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const pending = React.useRef<{ signature: string; submissionId: string } | null>(null);
+  const receipts = React.useRef<{ files: File[]; tokens: string[] } | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isGettingLocation, setIsGettingLocation] = useState(false);
 
@@ -87,14 +89,15 @@ export const ReportIssuePage: React.FC = () => {
     setFormError(null);
     try {
       // Optional photo upload if user attached files
-      let attachmentReceipts: string[] = [];
-      if (selectedFiles.length > 0) {
+      let attachmentReceipts = receipts.current?.files === selectedFiles ? receipts.current.tokens : [];
+      if (selectedFiles.length > 0 && !attachmentReceipts.length) {
         const uploaded = await api.uploadFiles<{ files: { receipt: string }[] }>(selectedFiles);
         const files = uploaded.data?.files;
         if (!files || files.length !== selectedFiles.length || files.some(file => !file.receipt)) {
           throw new Error('The evidence upload could not be confirmed. Please try again.');
         }
         attachmentReceipts = files.map(file => file.receipt);
+        receipts.current = { files: selectedFiles, tokens: attachmentReceipts };
       }
 
       // Submit issue to backend
@@ -111,12 +114,20 @@ export const ReportIssuePage: React.FC = () => {
         isPublic: true,
       };
 
+      const signature = JSON.stringify(payload);
+      if (pending.current?.signature !== signature) {
+        pending.current = { signature, submissionId: crypto.randomUUID() };
+      }
+      payload.submissionId = pending.current.submissionId;
       const res = await api.post<{ issue: { id: string; trackingId: string } }>('/issues', payload);
       if (res.data?.issue?.trackingId) {
+        pending.current = null;
+        receipts.current = null;
         setSuccessTrackingId(res.data.issue.trackingId);
         setShowReviewModal(false);
       }
     } catch (err: any) {
+      if (err.statusCode === 400) receipts.current = null;
       setFormError(err.message || 'Submission failed. Please check form inputs and retry.');
       setShowReviewModal(false);
     } finally {
@@ -336,16 +347,18 @@ export const ReportIssuePage: React.FC = () => {
           <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl text-center hover:border-slate-400 transition bg-slate-50/50">
             <Upload className="w-6 h-6 text-slate-400 mx-auto mb-2" />
             <input
+              aria-label="Evidence photos"
               type="file"
               multiple
               accept="image/png,image/jpeg,image/webp"
               onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
               className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
             />
-            <p className="text-[11px] text-slate-400 mt-1">JPEG, PNG, or WEBP up to 5MB each.</p>
+            <p className="text-[11px] text-slate-600 mt-1">JPEG, PNG, or WEBP up to 5MB each.</p>
           </div>
         </div>
 
+        <p className="text-sm text-slate-700">Reports, locations and evidence are public. Use an approximate location and remove private details from photos.</p>
         {/* Action Button */}
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
           <Link to="/issues" className="text-xs font-semibold text-slate-500 hover:text-slate-800">

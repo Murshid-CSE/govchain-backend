@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../i18n/LanguageContext';
 import { api } from '../api/client';
@@ -20,6 +20,10 @@ import {
 
 export const HomePage: React.FC = () => {
   const { t } = useLanguage();
+  const currentLoad = useRef<AbortController | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [waking, setWaking] = useState(false);
+  const [showMap, setShowMap] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,15 +35,20 @@ export const HomePage: React.FC = () => {
   });
 
   useEffect(() => {
+    const controller = new AbortController();
+    currentLoad.current = controller;
+    const options = { signal: controller.signal };
+    const timer = window.setTimeout(() => setWaking(true), 3000);
     async function loadData() {
       setIsLoading(true);
       setError(null);
       try {
         const [issuesRes, deptsRes, auditRes] = await Promise.all([
-          api.get<{ issues: Issue[] }>('/issues?limit=6'),
-          api.get<{ departments: unknown[] }>('/departments'),
-          api.get<{ valid: boolean }>('/audit/verify').catch(() => null),
+          api.get<{ issues: Issue[] }>('/issues?limit=6', options),
+          api.get<{ departments: unknown[] }>('/departments', options),
+          api.get<{ valid: boolean }>('/audit/verify', options).catch(() => null),
         ]);
+        if (controller.signal.aborted) return;
         const fetchedIssues = issuesRes.data?.issues || [];
         const deptsCount = deptsRes.data?.departments?.length || 0;
         setIssues(fetchedIssues);
@@ -51,13 +60,22 @@ export const HomePage: React.FC = () => {
           auditValid: auditRes?.data?.valid ?? null,
         });
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         setError(err.message || 'Unable to connect to live GovChain services.');
       } finally {
-        setIsLoading(false);
+        window.clearTimeout(timer);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setWaking(false);
+        }
       }
     }
     loadData();
-  }, []);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [attempt]);
 
   return (
     <div className="space-y-12 pb-16">
@@ -113,7 +131,7 @@ export const HomePage: React.FC = () => {
               <AlertCircle className="w-4 h-4 text-blue-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.totalIssues}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.totalIssues}
             </div>
             <span className="text-xs text-slate-500">Documented on platform</span>
           </div>
@@ -124,7 +142,7 @@ export const HomePage: React.FC = () => {
               <FileCheck2 className="w-4 h-4 text-indigo-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.departmentsCount}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.departmentsCount}
             </div>
             <span className="text-xs text-slate-500">Active public bodies</span>
           </div>
@@ -135,7 +153,7 @@ export const HomePage: React.FC = () => {
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900">
-              {isLoading ? '...' : stats.resolvedIssues}
+              {isLoading ? '...' : error ? 'Unavailable' : stats.resolvedIssues}
             </div>
             <span className="text-xs text-slate-500">Resolved among recent reports</span>
           </div>
@@ -146,8 +164,8 @@ export const HomePage: React.FC = () => {
               <Lock className="w-4 h-4 text-teal-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900 flex items-center gap-1.5">
-              <span>{isLoading ? 'Checking…' : stats.auditValid === null ? 'Unavailable' : stats.auditValid ? 'Verified' : 'Discrepancy'}</span>
-              {stats.auditValid === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
+              <span>{isLoading ? 'Checking…' : error || stats.auditValid === null ? 'Unavailable' : stats.auditValid ? 'Verified' : 'Discrepancy'}</span>
+              {!error && stats.auditValid === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
             </div>
             <span className="text-xs text-slate-500">SHA-256 ledger verification</span>
           </div>
@@ -174,11 +192,24 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
 
-        {error && <ErrorBanner message={error} />}
+        {waking && <p role="status">Connecting to the civic service. The first visit may take about a minute. <button className="underline" onClick={() => {
+          currentLoad.current?.abort();
+          setWaking(false);
+          setIsLoading(false);
+          setError('Loading cancelled.');
+        }}>Cancel loading</button></p>}
+        {error && <div role="alert">
+          <ErrorBanner message={error} />
+          <button className="underline" onClick={() => setAttempt(value => value + 1)}>Retry loading reports</button>
+        </div>}
 
         {/* Map View */}
         <div className="civic-card-3d rounded-2xl p-2 border border-slate-200">
-          <CivicMap issues={issues} className="h-80 sm:h-96 w-full" />
+          {showMap ? <CivicMap issues={issues} className="h-80 sm:h-96 w-full" /> : (
+            <button className="w-full p-4 font-semibold text-blue-800" onClick={() => setShowMap(true)}>
+              Show recent reports on OpenStreetMap
+            </button>
+          )}
         </div>
 
         {/* Recent Reports Grid */}
@@ -239,7 +270,7 @@ export const HomePage: React.FC = () => {
               <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">
                 1
               </div>
-              <h4 className="font-bold text-slate-900 text-sm">Report Problem</h4>
+              <h3 className="font-bold text-slate-900 text-sm">Report Problem</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Describe road craters, broken mains, or waste issues via form or conversational AI assistant.
               </p>
@@ -249,7 +280,7 @@ export const HomePage: React.FC = () => {
               <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-sm">
                 2
               </div>
-              <h4 className="font-bold text-slate-900 text-sm">Triage & Route</h4>
+              <h3 className="font-bold text-slate-900 text-sm">Triage & Route</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Issue is assigned to responsible department (PWD, Water Board, etc.) with SLA tracking deadlines.
               </p>
@@ -259,7 +290,7 @@ export const HomePage: React.FC = () => {
               <div className="w-8 h-8 rounded-lg bg-emerald-100 text-slate-900 flex items-center justify-center font-bold text-sm">
                 3
               </div>
-              <h4 className="font-bold text-slate-900 text-sm">Public Progress</h4>
+              <h3 className="font-bold text-slate-900 text-sm">Public Progress</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Track status updates, community comments, official work logs, and photo verification.
               </p>
@@ -269,7 +300,7 @@ export const HomePage: React.FC = () => {
               <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center font-bold text-sm">
                 4
               </div>
-              <h4 className="font-bold text-slate-900 text-sm">Tamper-Proof Audit</h4>
+              <h3 className="font-bold text-slate-900 text-sm">Tamper-Evident Audit</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Every event, tender award, and vote is cryptographically hashed into an open audit ledger.
               </p>

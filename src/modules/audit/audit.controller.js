@@ -30,7 +30,7 @@ async function getEntityAuditTrail(req, res, next) {
 
 async function getRecentActivity(req, res, next) {
   try {
-    const limit = parseInt(req.query.limit, 10) || 50;
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const activity = await auditService.getRecentActivity(limit);
     return sendSuccess(res, {
       statusCode: 200,

@@ -29,6 +29,7 @@ export const CivicMap: React.FC<CivicMapProps> = ({
   center = [13.0827, 80.2707], // Default Chennai coordinate
   zoom = 12,
 }) => {
+  const [tileError, setTileError] = React.useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -46,10 +47,10 @@ export const CivicMap: React.FC<CivicMapProps> = ({
       });
 
       // Standard OpenStreetMap with explicit legal attribution
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
-      }).addTo(map);
+      }).on('tileerror', () => setTileError(true)).addTo(map);
 
       markersLayerRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
@@ -152,6 +153,11 @@ export const CivicMap: React.FC<CivicMapProps> = ({
 
   return (
     <div className={`relative rounded-xl overflow-hidden shadow-sm border border-slate-200 ${className}`}>
+      {tileError && (
+        <p role="status" className="absolute top-2 left-14 right-2 z-[500] rounded bg-white p-2 text-sm text-slate-900">
+          {isPicker ? 'Map tiles unavailable. Type the location above or use GPS.' : 'Map tiles unavailable. Use the report list for details.'}
+        </p>
+      )}
       <div ref={mapContainerRef} className="w-full h-full" />
       {isPicker && (
         <div className="absolute bottom-2 left-2 z-[400] bg-white/90 backdrop-blur-sm px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-700 shadow-sm border border-slate-200 pointer-events-none">

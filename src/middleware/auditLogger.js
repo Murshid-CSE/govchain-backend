@@ -33,6 +33,7 @@ async function appendEvent(tx, { userId = null, action, entityType, entityId, de
   const timestamp = new Date();
 
   const hash = computeAuditHash({
+    userId,
     timestamp: timestamp.toISOString(),
     action,
     entityType,
