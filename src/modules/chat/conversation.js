@@ -24,7 +24,7 @@ function localAnswer(text, tamil, draft) {
   return null;
 }
 
-async function generateReply(messages, tamil, request) {
+async function generateReply(messages, tamil, request, priority) {
   const options = {
     method: 'POST',
     signal: AbortSignal.timeout(12000),
@@ -32,6 +32,9 @@ async function generateReply(messages, tamil, request) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: [
         'You are GovChain, a civic help assistant. Reply in ' + (tamil ? 'natural Tamil script' : 'plain English') + '.',
+        'Only the form assigns priority. Never independently rate urgency or promise a response time.',
+        priority ? 'The current form priority is ' + priority + '. Keep your guidance consistent with that value.'
+          : 'Do not speculate about priority. Refer to the draft for its current rating.',
         'Use the conversation to answer briefly. Ask one relevant follow-up when information is missing.',
         'Help with civic problems, drafting, attachments through the manual report form, or tracking with an ISS number.',
         'Keep chat replies separate from the draft. Suggest edits in chat and never claim to have edited the form.',
@@ -69,6 +72,13 @@ async function converse({ messages, language, description, useModel }, request =
   }
   const previous = description && /priority|why|ஏன்|முன்னுரிமை/i.test(text) ? await processIntakeConversation([{ role: 'user', content: description }], tamil) : null;
   const answer = localAnswer(text, tamil, previous?.draftReport);
+  if (previous && /\bpriority\b|முன்னுரிமை/i.test(text)) {
+    const { suggestedPriority, priorityExplanation } = previous.draftReport;
+    const label = tamil
+      ? { low: 'குறைவு', medium: 'நடுத்தரம்', high: 'அதிகம்', critical: 'அவசரம்' }[suggestedPriority]
+      : suggestedPriority;
+    return { report: null, reply: label + ' — ' + priorityExplanation, mode: 'local' };
+  }
   const question = /[?？]/.test(text)
     || /^(what|which|when|where|can|could|would|will|did|do|does|is|are|why|tell me|who|please|translate|rewrite|summarize|explain|make it|draft a)\b/i.test(text)
     || /எத்தனை|என்ன சொன்னேன்|எப்போது|எங்கே|எந்த |மொழிபெயர்|சுருக்கி|விளக்கவும்|எழுதவும்/.test(text);
@@ -89,7 +99,7 @@ async function converse({ messages, language, description, useModel }, request =
   }
   if (useModel && process.env.GEMINI_API_KEY) {
     try {
-      return { report, reply: await generateReply(messages, tamil, request), mode: 'gemini' };
+      return { report, reply: await generateReply(messages, tamil, request, report?.draftReport.suggestedPriority), mode: 'gemini' };
     } catch {
       // Keep draft creation available during quota limits and provider outages.
     }
