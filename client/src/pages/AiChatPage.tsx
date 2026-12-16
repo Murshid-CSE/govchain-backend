@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -21,29 +21,37 @@ export const AiChatPage: React.FC = () => {
   const { user } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const { state } = useLocation();
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  const saved = state?.chatDraft;
+  const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
+  const log = React.useRef<HTMLDivElement>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>(saved?.messages ?? [
     {
       role: 'assistant',
       content:
-        'Hello! I am the GovChain Civic Assistant. Describe the public issue you noticed in your neighborhood (e.g. "large pothole near the station", "drinking water leak on 4th cross street"), and I will synthesize an editable report with category and priority recommendations for you.',
+        'Describe one civic problem and where it happened. Try “A water pipe burst near Central Station.” I can suggest a category and priority. You can edit the report before posting.',
     },
   ]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [intakeResult, setIntakeResult] = useState<ChatIntakeResponse | null>(null);
+  const [intakeResult, setIntakeResult] = useState<ChatIntakeResponse | null>(saved?.intakeResult ?? null);
   const [error, setError] = useState<string | null>(null);
 
   // Editable draft state
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftDesc, setDraftDesc] = useState('');
-  const [draftCategory, setDraftCategory] = useState<IssueCategory>('road_damage');
-  const [draftLocation, setDraftLocation] = useState('');
+  const [draftTitle, setDraftTitle] = useState(saved?.draftTitle ?? '');
+  const [draftDesc, setDraftDesc] = useState(saved?.draftDesc ?? '');
+  const [draftCategory, setDraftCategory] = useState<IssueCategory>(saved?.draftCategory ?? 'road_damage');
+  const [draftLocation, setDraftLocation] = useState(saved?.draftLocation ?? '');
   const [isSubmittingOfficial, setIsSubmittingOfficial] = useState(false);
+
+  React.useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, isLoading]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    if (isLoading || !inputText.trim()) return;
 
     const userMsg: ChatMessage = { role: 'user', content: inputText.trim() };
     const nextMessages = [...messages, userMsg];
@@ -54,7 +62,7 @@ export const AiChatPage: React.FC = () => {
 
     try {
       const res = await api.post<ChatIntakeResponse>('/chat/intake', {
-        messages: nextMessages,
+        messages: [{ role: 'user', content: [draftDesc.trim(), userMsg.content].filter(Boolean).join(' ') }],
       });
 
       if (res.data) {
@@ -66,11 +74,13 @@ export const AiChatPage: React.FC = () => {
         setIntakeResult(res.data);
 
         // Pre-fill editable draft
-        setDraftTitle(res.data.draftReport.title);
+        if (!intakeResult || draftTitle === intakeResult.draftReport.title) setDraftTitle(res.data.draftReport.title);
         setDraftDesc(res.data.draftReport.description);
-        setDraftCategory(res.data.draftReport.suggestedCategory);
+        if (!intakeResult || draftCategory === intakeResult.draftReport.suggestedCategory) setDraftCategory(res.data.draftReport.suggestedCategory);
       }
     } catch (err: any) {
+      setMessages(messages);
+      setInputText(userMsg.content);
       setError(err.message || 'Chat intake service could not be reached.');
     } finally {
       setIsLoading(false);
@@ -79,11 +89,11 @@ export const AiChatPage: React.FC = () => {
 
   const handleConfirmAndSubmit = async () => {
     if (!user) {
-      setError('Please sign in before submitting your confirmed report.');
+      navigate('/login', { state: { chatDraft: { messages, intakeResult, draftTitle, draftDesc, draftCategory, draftLocation } } });
       return;
     }
-    if (!draftTitle.trim() || !draftDesc.trim()) {
-      setError('Title and description cannot be empty.');
+    if (draftTitle.trim().length < 5 || draftDesc.trim().length < 10) {
+      setError('Use at least 5 characters for the title and 10 for the description.');
       return;
     }
 
@@ -91,6 +101,7 @@ export const AiChatPage: React.FC = () => {
     setError(null);
     try {
       const payload = {
+        submissionId,
         title: draftTitle.trim(),
         description: draftDesc.trim(),
         category: draftCategory,
@@ -101,7 +112,7 @@ export const AiChatPage: React.FC = () => {
 
       const res = await api.post<{ issue: { id: string; trackingId: string } }>('/issues', payload);
       if (res.data?.issue?.id) {
-        navigate(`/issues/${res.data.issue.id}`);
+        navigate(`/issues/${res.data.issue.id}`, { replace: true });
       }
     } catch (err: any) {
       setError(err.message || 'Failed to submit report. Please review fields.');
@@ -120,24 +131,38 @@ export const AiChatPage: React.FC = () => {
             {t.navChat}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Converts citizen descriptions into verified, editable issue proposals with explainable priority suggestions.
+            Draft a public report. Leave out private details.
           </p>
         </div>
         <div className="inline-flex items-center px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold">
-          Guided Issue Triage (Rule-Based Heuristic Engine)
+          Local text classifier · Rule-based priority
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+      {messages.length > 1 && (
+        <button type="button" className="text-sm font-semibold text-indigo-700" disabled={isLoading || isSubmittingOfficial}
+          onClick={() => {
+            setMessages(messages.slice(0, 1));
+            setIntakeResult(null);
+            setDraftTitle('');
+            setDraftDesc('');
+            setDraftLocation('');
+            setInputText('');
+            setError(null);
+            setSubmissionId(crypto.randomUUID());
+            navigate('/chat', { replace: true });
+          }}>Start a new report</button>
+      )}
+      {error && !intakeResult && (
+        <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
           {error}
         </div>
       )}
 
       {/* Main Chat Conversation Container */}
-      <div className="civic-card-3d rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[480px]">
+      <div className="civic-card-3d rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[320px]">
         {/* Messages Scroll Area */}
-        <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
+        <div ref={log} role="log" className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
           {messages.map((msg, index) => (
             <div
               key={index}
@@ -151,7 +176,7 @@ export const AiChatPage: React.FC = () => {
                 </div>
               )}
               <div
-                className={`max-w-xl rounded-2xl p-4 text-xs sm:text-sm leading-relaxed shadow-sm ${
+                className={`min-w-0 break-words max-w-xl rounded-2xl p-4 text-xs sm:text-sm leading-relaxed shadow-sm ${
                   msg.role === 'user'
                     ? 'bg-blue-600 text-white rounded-tr-none'
                     : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'
@@ -175,13 +200,16 @@ export const AiChatPage: React.FC = () => {
           <input
             type="text"
             value={inputText}
+            aria-label="Describe a civic issue"
+            maxLength={Math.max(0, 2000 - draftDesc.trim().length - 1)}
+            disabled={isLoading || isSubmittingOfficial}
             onChange={(e) => setInputText(e.target.value)}
             placeholder="Type your civic issue description in plain language..."
-            className="flex-1 px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="min-w-0 flex-1 px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button
             type="submit"
-            disabled={isLoading || !inputText.trim()}
+            disabled={isLoading || isSubmittingOfficial || !inputText.trim()}
             className="inline-flex items-center px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 transition"
           >
             <Send className="w-4 h-4 mr-1.5" />
@@ -197,11 +225,11 @@ export const AiChatPage: React.FC = () => {
             <div className="flex items-center space-x-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" />
               <h3 className="text-base font-bold text-slate-900">
-                Generated Draft Proposal — Ready for Review
+                Review your draft
               </h3>
             </div>
             <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-              Requires Citizen Confirmation
+              Unpublished
             </span>
           </div>
 
@@ -213,7 +241,7 @@ export const AiChatPage: React.FC = () => {
                 Similar Existing Reports Detected
               </div>
               <p className="text-xs text-amber-800">
-                The following nearby issues match your description. Check them first to avoid duplicate submissions:
+                These public reports share terms with your description. Check them first to avoid duplicate submissions:
               </p>
               <div className="space-y-1">
                 {intakeResult.potentialDuplicates.map((dup) => (
@@ -247,7 +275,7 @@ export const AiChatPage: React.FC = () => {
               </label>
               <input
                 type="text"
-                value={draftTitle}
+                aria-label="Report title" maxLength={255} value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
@@ -259,7 +287,7 @@ export const AiChatPage: React.FC = () => {
                   Category
                 </label>
                 <select
-                  value={draftCategory}
+                  aria-label="Category" value={draftCategory}
                   onChange={(e) => setDraftCategory(e.target.value as IssueCategory)}
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
                 >
@@ -270,6 +298,13 @@ export const AiChatPage: React.FC = () => {
                   <option value="street_lights">{t.catStreetLights}</option>
                   <option value="unsafe_construction">{t.catUnsafeConstruction}</option>
                   <option value="corruption">{t.catCorruption}</option>
+                  <option value="noise">Noise</option>
+                  <option value="encroachment">Encroachment</option>
+                  <option value="education">Education</option>
+                  <option value="healthcare">Healthcare</option>
+                  <option value="environment">Environment</option>
+                  <option value="transport">Transport</option>
+                  <option value="public_facilities">Public facilities</option>
                   <option value="other">{t.catOther}</option>
                 </select>
               </div>
@@ -280,7 +315,7 @@ export const AiChatPage: React.FC = () => {
                 </label>
                 <input
                   type="text"
-                  value={draftLocation}
+                  aria-label="Landmark" maxLength={500} value={draftLocation}
                   onChange={(e) => setDraftLocation(e.target.value)}
                   placeholder="Specify street or landmark name"
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -294,7 +329,7 @@ export const AiChatPage: React.FC = () => {
               </label>
               <textarea
                 rows={3}
-                value={draftDesc}
+                aria-label="Report description" maxLength={2000} value={draftDesc}
                 onChange={(e) => setDraftDesc(e.target.value)}
                 className="w-full p-3 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
@@ -303,9 +338,11 @@ export const AiChatPage: React.FC = () => {
 
           {/* Legal / Ethics Disclaimer */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-500 italic">
+            {intakeResult.isAiFallback ? 'Category uncertain. Select the closest match above. ' : null}
             {t.aiDisclaimer}
           </div>
 
+          {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
           {/* Final Submit Action */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
             <Link to="/report" className="text-xs font-semibold text-slate-600 hover:underline">
@@ -314,11 +351,11 @@ export const AiChatPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={isSubmittingOfficial}
+              disabled={isSubmittingOfficial || isLoading}
               onClick={handleConfirmAndSubmit}
               className="inline-flex items-center px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 disabled:opacity-50 transition"
             >
-              {isSubmittingOfficial ? 'Publishing Report...' : 'Confirm & Log as Verified Issue'}
+              {isSubmittingOfficial ? 'Publishing Report...' : user ? 'Confirm and publish report' : 'Sign in to continue'}
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </button>
           </div>

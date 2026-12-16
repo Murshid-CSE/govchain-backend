@@ -13,7 +13,7 @@ describe('AI Civic Chat Intake & Triage Engine', () => {
 
     const result = await processIntakeConversation(messages);
     assert.strictEqual(result.draftReport.suggestedCategory, 'road_damage');
-    assert.strictEqual(result.isAiFallback, true);
+    assert.strictEqual(result.isAiFallback, false);
     assert.ok(result.draftReport.title.length > 0);
     assert.ok(result.draftReport.evidenceChecklist.length > 0);
   });
@@ -43,3 +43,16 @@ describe('AI Civic Chat Intake & Triage Engine', () => {
     assert.strictEqual(result.draftReport.suggestedCategory, 'water_supply');
   });
 });
+
+for (const [text, category] of [
+  ['Starting a complaint about loud music on the road', 'noise'],
+  ['Garbage piling up near the bus stop', 'waste_management'],
+  ['குப்பை அகற்றப்படவில்லை', 'waste_management'],
+  ['I want to start a request', 'other'],
+  ['Streetlights broken since Monday', 'street_lights'],
+]) {
+  it('routes ' + text, async () => {
+    const result = await processIntakeConversation([{ role: 'user', content: text }]);
+    assert.strictEqual(result.draftReport.suggestedCategory, category);
+  });
+}

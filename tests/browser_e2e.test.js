@@ -310,7 +310,7 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     await page.goto(`${FRONTEND_URL}/chat`, { waitUntil: 'networkidle' });
 
     // Verify accurate disclosure copy
-    await page.getByText('Rule-Based Heuristic Engine').waitFor({ state: 'visible', timeout: 5000 });
+    await page.getByText('Local text classifier').waitFor({ state: 'visible', timeout: 5000 });
 
     // Enter message into plain language input
     const chatInput = page.locator('input[placeholder*="civic issue"]').first();
@@ -323,11 +323,18 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     await page.getByText(/critical/i).first().waitFor({ state: 'visible', timeout: 10000 });
 
     // Verify editable draft proposal card appears
-    await page.getByText('Generated Draft Proposal').waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByText('Review your draft').waitFor({ state: 'visible', timeout: 8000 });
 
     // Verify confirmation requirement before submission
-    const confirmBtn = page.locator('button:has-text("Confirm & Log as Verified Issue")');
+    const confirmBtn = page.locator('button:has-text("Sign in to continue")');
     await confirmBtn.waitFor({ state: 'visible' });
+    await page.getByLabel('Landmark').fill('Test junction');
+    await confirmBtn.click();
+    await page.fill('input[type="email"]', 'citizen@govchain.local');
+    await page.fill('input[type="password"]', 'GovChain@2026');
+    await page.click('button[type="submit"]');
+    await page.getByRole('button', { name: 'Confirm and publish report' }).waitFor();
+    assert.equal(await page.getByLabel('Landmark').inputValue(), 'Test junction');
 
     await context.close();
   });

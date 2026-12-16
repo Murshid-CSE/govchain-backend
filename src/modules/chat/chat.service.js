@@ -1,47 +1,84 @@
 const { prisma } = require('../../config/database');
 
-const CATEGORY_KEYWORDS = {
-  road_damage: ['pothole', 'road', 'tar', 'asphalt', 'crater', 'divider', 'footpath', 'traffic signal', 'sidewalk'],
-  water_supply: ['water', 'pipe', 'leak', 'drinking water', 'tap', 'pipeline', 'tanker', 'contamination', 'pressure'],
-  drainage: ['drain', 'sewage', 'clog', 'gutter', 'manhole', 'overflow', 'stagnant', 'rainwater'],
-  waste_management: ['garbage', 'trash', 'waste', 'dump', 'dustbin', 'litter', 'debris', 'dead animal'],
-  street_lights: ['light', 'lamp', 'dark', 'bulb', 'pole', 'street light', 'blackout', 'illumination'],
+const CATEGORY_EXAMPLES = {
+  road_damage: ['pothole', 'road damage', 'broken road', 'deep pothole', 'potholes', 'சாலை', 'பள்ளம்', 'asphalt', 'crater', 'divider', 'footpath', 'traffic signal', 'sidewalk'],
+  water_supply: ['water', 'குடிநீர்', 'தண்ணீர்', 'pipe', 'leak', 'drinking water', 'burst pipe', 'water leak', 'tap', 'pipeline', 'tanker', 'contamination', 'pressure'],
+  drainage: ['drain', 'blocked drain', 'drainage', 'sewer', 'sewage overflow', 'கழிவுநீர்', 'sewage', 'clog', 'gutter', 'manhole', 'overflow', 'stagnant', 'rainwater'],
+  waste_management: ['garbage collection', 'uncollected garbage', 'garbage', 'rubbish', 'குப்பை', 'trash', 'waste', 'dump', 'dustbin', 'litter', 'debris', 'dead animal'],
+  street_lights: ['street lights', 'street light', 'light', 'lights', 'streetlight', 'streetlights', 'தெருவிளக்கு', 'lamp', 'dark', 'bulb', 'pole', 'blackout', 'illumination'],
   unsafe_construction: ['building', 'crack', 'collapse', 'scaffolding', 'cement', 'demolition', 'unauthorized', 'beam'],
   corruption: ['bribe', 'extortion', 'scam', 'fraud', 'illegal fee', 'commission'],
-  noise: ['loudspeaker', 'noise', 'decibel', 'honking', 'music', 'generator'],
+  noise: ['loudspeaker', 'noise', 'loud music', 'சத்தம்', 'decibel', 'honking', 'music', 'generator'],
+  transport: ['bus', 'buses', 'bus service', 'metro', 'பேருந்து'],
+  public_facilities: ['public toilet', 'playground', 'park', 'restroom', 'பூங்கா'],
+  education: ['classroom', 'teacher', 'school building', 'பள்ளி'],
+  healthcare: ['clinic', 'medicine', 'doctor', 'hospital staff', 'மருத்துவமனை'],
+  environment: ['pollution', 'smog', 'tree cutting', 'toxic smoke', 'மாசு'],
   encroachment: ['encroach', 'pavement', 'illegal shop', 'blocking', 'vendor', 'land grab'],
 };
 
-function classifyText(text) {
-  const lower = text.toLowerCase();
-  let matchedCategory = 'other';
-  let maxScore = 0;
+// Nearest-neighbour text classifier. Fit inverse document frequencies once per process.
+function terms(text) {
+  return new Set(text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []);
+}
 
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    let score = 0;
-    for (const kw of keywords) {
-      if (lower.includes(kw)) score += 1;
+const examples = Object.entries(CATEGORY_EXAMPLES).flatMap(([category, phrases]) =>
+  phrases.map(phrase => ({ category, words: terms(phrase) }))
+);
+const frequency = new Map();
+for (const { words } of examples) {
+  for (const word of words) frequency.set(word, (frequency.get(word) || 0) + 1);
+}
+const weights = new Map([...frequency].map(([word, count]) =>
+  [word, Math.log(1 + examples.length / count) ** 2]
+));
+
+function predictCategory(text) {
+  // Prefer the reported problem over landmarks such as a bus stop or hospital.
+  const [problem] = text.split(/\b(?:near|opposite|beside|outside|next to)\b/i);
+  const primary = matchExamples(terms(problem));
+  return primary === 'other' ? matchExamples(terms(text)) : primary;
+}
+
+function matchExamples(input) {
+  let best = 0;
+  let category = 'other';
+  // Cosine similarity with binary term frequencies. Input norm is constant for all examples.
+  for (const example of examples) {
+    let dot = 0;
+    let normSquared = 0;
+    for (const word of example.words) {
+      const weight = weights.get(word);
+      normSquared += weight;
+      if (input.has(word)) dot += weight;
     }
-    if (score > maxScore) {
-      maxScore = score;
-      matchedCategory = category;
+    const score = dot / Math.sqrt(normSquared);
+    if (score > best && (dot === normSquared || dot / normSquared > 0.6)) {
+      best = score;
+      category = example.category;
     }
   }
+  return category;
+}
+
+function classifyText(text) {
+  const lower = text.toLowerCase();
+  const matchedCategory = predictCategory(text);
 
   // Assess priority
   let priority = 'medium';
   let explanation = 'Standard local public service request requiring departmental review.';
 
   if (
-    lower.includes('electric') ||
+    /\b(exposed|live|fallen) (electric(al)? )?(wire|cable)s?\b/.test(lower) ||
     lower.includes('live wire') ||
-    lower.includes('collapse') ||
+    lower.includes('collapse') || lower.includes('மின்கம்பி') ||
     lower.includes('gas leak') ||
     lower.includes('sparking') ||
     lower.includes('fire hazard')
   ) {
     priority = 'critical';
-    explanation = 'Urgent public safety hazard detected requiring immediate 24-hour intervention.';
+    explanation = 'Urgent public safety hazard detected — contact local emergency services if anyone is in danger. This form does not dispatch assistance.';
   } else if (
     lower.includes('overflow') ||
     lower.includes('flooding') ||
@@ -105,13 +142,13 @@ async function processIntakeConversation(messages) {
   const suggestedTitle =
     firstSentence.length > 5 && firstSentence.length <= 100
       ? firstSentence
-      : firstSentence.slice(0, 80) + '...';
+      : fullUserText.slice(0, 100).trim();
 
   // Check potential duplicates
   const duplicates = await findPotentialDuplicates(category, fullUserText);
 
   return {
-    isAiFallback: true,
+    isAiFallback: category === 'other',
     draftReport: {
       title: suggestedTitle,
       description: fullUserText,
@@ -124,10 +161,12 @@ async function processIntakeConversation(messages) {
         'Accurate map coordinate or street name',
       ],
       disclaimer:
-        'This is an AI-generated draft proposal. You must review, edit, and confirm all fields before official submission.',
+        'AI-assisted category suggestion with rule-based priority. You must review, edit, and confirm all fields before official submission.',
     },
     potentialDuplicates: duplicates,
-    assistantReply: `I've analyzed your description and prepared an editable draft report for **${category.replace(/_/g, ' ')}** with **${priority}** priority recommendation. Please review and verify the details before submitting.`,
+    assistantReply: category === 'other'
+      ? 'Please select a category below and add what happened and where. Review the priority before submitting.'
+      : `Suggested category: ${category.replace(/_/g, ' ')}. Priority: ${priority}. Check the draft below and add a landmark.`,
   };
 }
 
