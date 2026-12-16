@@ -22,7 +22,9 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<ApiResponse<T>> {
-  const { timeoutMs = 45000, headers = {}, ...rest } = options;
+  // Reads already retry once. Give writes time for a cold start without replaying them.
+  const timeout = !options.method || options.method === 'GET' ? 45000 : 90000;
+  const { timeoutMs = timeout, headers = {}, ...rest } = options;
 
   const token = localStorage.getItem('govchain_token');
   const reqHeaders: Record<string, string> = {
@@ -61,6 +63,9 @@ export async function apiRequest<T>(
       throw new ApiError(errorMessage, res.status, data?.errors);
     }
 
+    if (res.status !== 204 && !isJson) {
+      throw new ApiError('GovChain is starting. Please try again shortly.', 503);
+    }
     return data as ApiResponse<T>;
   } catch (err: unknown) {
     if (err instanceof ApiError) {
@@ -117,7 +122,7 @@ export const api = {
       method: 'POST',
       headers: reqHeaders,
       body: formData,
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(90000),
     });
 
     const data = await res.json();
