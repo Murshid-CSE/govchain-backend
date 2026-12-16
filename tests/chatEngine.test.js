@@ -56,3 +56,39 @@ for (const [text, category] of [
     assert.strictEqual(result.draftReport.suggestedCategory, category);
   });
 }
+
+const { converse } = require('../src/modules/chat/conversation');
+const turn = content => ({ role: 'user', content });
+
+it('keeps chat questions out of the report and explains priority in Tamil', async () => {
+  const greeting = await converse({ messages: [turn('வணக்கம்')] });
+  assert.equal(greeting.report, null);
+  assert.match(greeting.reply, /வணக்கம்/);
+  const draft = await converse({ messages: [turn('எங்கள் தெருவில் குப்பை அகற்றப்படவில்லை')] });
+  assert.equal(draft.report.draftReport.suggestedCategory, 'waste_management');
+  const followUp = await converse({ messages: [turn('ஏன் இந்த முன்னுரிமை?')], description: draft.report.draftReport.description });
+  assert.equal(followUp.report, null);
+  assert.match(followUp.reply, /துறை/);
+});
+
+it('uses prior turns with consent and keeps local drafts when the model fails', async t => {
+  const previous = process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  process.env.GEMINI_API_KEY = 'mock';
+  const messages = [turn('Broken water pipe'), { role: 'assistant', content: 'Where?' }, turn('Near the school')];
+  const options = { messages, description: 'Broken water pipe', useModel: true };
+  const result = await converse(options, async (url, init) => {
+    const history = JSON.parse(init.body).contents;
+    assert.deepEqual(history.map(entry => entry.role), ['user', 'model', 'user']);
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'I added the school.' }] } }] });
+  });
+  assert.equal(result.mode, 'gemini');
+  const offline = await converse(options, async () => new Response(null, { status: 429 }));
+  assert.equal(offline.mode, 'fallback');
+  assert.equal(offline.report.draftReport.description, 'Broken water pipe Near the school');
+  const local = await converse({ ...options, useModel: false }, () => assert.fail('Unexpected provider call'));
+  assert.equal(local.mode, 'local');
+});

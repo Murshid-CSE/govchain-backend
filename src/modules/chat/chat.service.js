@@ -1,11 +1,11 @@
 const { prisma } = require('../../config/database');
 
 const CATEGORY_EXAMPLES = {
-  road_damage: ['pothole', 'road damage', 'broken road', 'deep pothole', 'potholes', 'சாலை', 'பள்ளம்', 'asphalt', 'crater', 'divider', 'footpath', 'traffic signal', 'sidewalk'],
-  water_supply: ['water', 'குடிநீர்', 'தண்ணீர்', 'pipe', 'leak', 'drinking water', 'burst pipe', 'water leak', 'tap', 'pipeline', 'tanker', 'contamination', 'pressure'],
+  road_damage: ['pothole', 'road damage', 'broken road', 'deep pothole', 'potholes', 'சாலை', 'பள்ளம்', 'குண்டும் குழியுமாக', 'பள்ளங்கள்', 'asphalt', 'crater', 'divider', 'footpath', 'traffic signal', 'sidewalk'],
+  water_supply: ['water', 'குடிநீர்', 'தண்ணீர்', 'குழாய்', 'தண்ணீர் கசிவு', 'pipe', 'leak', 'drinking water', 'burst pipe', 'water leak', 'tap', 'pipeline', 'tanker', 'contamination', 'pressure'],
   drainage: ['drain', 'blocked drain', 'drainage', 'sewer', 'sewage overflow', 'கழிவுநீர்', 'sewage', 'clog', 'gutter', 'manhole', 'overflow', 'stagnant', 'rainwater'],
-  waste_management: ['garbage collection', 'uncollected garbage', 'garbage', 'rubbish', 'குப்பை', 'trash', 'waste', 'dump', 'dustbin', 'litter', 'debris', 'dead animal'],
-  street_lights: ['street lights', 'street light', 'light', 'lights', 'streetlight', 'streetlights', 'தெருவிளக்கு', 'lamp', 'dark', 'bulb', 'pole', 'blackout', 'illumination'],
+  waste_management: ['garbage collection', 'uncollected garbage', 'garbage', 'rubbish', 'குப்பை', 'குப்பைகள்', 'குப்பையை', 'trash', 'waste', 'dump', 'dustbin', 'litter', 'debris', 'dead animal'],
+  street_lights: ['street lights', 'street light', 'light', 'lights', 'streetlight', 'streetlights', 'தெருவிளக்கு', 'தெரு விளக்கு', 'தெருவிளக்குகள்', 'lamp', 'dark', 'bulb', 'pole', 'blackout', 'illumination'],
   unsafe_construction: ['building', 'crack', 'collapse', 'scaffolding', 'cement', 'demolition', 'unauthorized', 'beam'],
   corruption: ['bribe', 'extortion', 'scam', 'fraud', 'illegal fee', 'commission'],
   noise: ['loudspeaker', 'noise', 'loud music', 'சத்தம்', 'decibel', 'honking', 'music', 'generator'],
@@ -81,7 +81,7 @@ function classifyText(text) {
     explanation = 'Urgent public safety hazard detected — contact local emergency services if anyone is in danger. This form does not dispatch assistance.';
   } else if (
     lower.includes('overflow') ||
-    lower.includes('flooding') ||
+    lower.includes('flooding') || lower.includes('வெள்ளம்') || lower.includes('நிரம்பி வழிகிறது') ||
     lower.includes('hospital') ||
     lower.includes('school zone') ||
     lower.includes('deep crater')
@@ -131,7 +131,7 @@ async function findPotentialDuplicates(category, text) {
   }
 }
 
-async function processIntakeConversation(messages) {
+async function processIntakeConversation(messages, tamil = false) {
   const userMessages = messages.filter((m) => m.role === 'user').map((m) => m.content);
   const fullUserText = userMessages.join(' ');
 
@@ -154,7 +154,12 @@ async function processIntakeConversation(messages) {
       description: fullUserText,
       suggestedCategory: category,
       suggestedPriority: priority,
-      priorityExplanation: explanation,
+      priorityExplanation: tamil ? {
+        critical: 'உடனடி ஆபத்து இருக்கலாம். ஆபத்து இருந்தால் உள்ளூர் அவசர சேவையை உடனே தொடர்புகொள்ளுங்கள். இந்தப் படிவம் உதவியை அனுப்பாது.',
+        high: 'பொது சுகாதாரம் அல்லது போக்குவரத்து பாதிக்கப்படலாம். அதிக முன்னுரிமை பரிந்துரைக்கப்படுகிறது.',
+        medium: 'வழக்கமான சேவைக் கோரிக்கை. சம்பந்தப்பட்ட துறை பரிசீலிக்க வேண்டும்.',
+        low: 'சிறிய பராமரிப்புப் பணி எனத் தெரிகிறது.',
+      }[priority] : explanation,
       evidenceChecklist: [
         'Clear photograph showing the physical issue',
         'Surrounding landmark or road sign photo',
@@ -164,7 +169,9 @@ async function processIntakeConversation(messages) {
         'AI-assisted category suggestion with rule-based priority. You must review, edit, and confirm all fields before official submission.',
     },
     potentialDuplicates: duplicates,
-    assistantReply: category === 'other'
+    assistantReply: tamil
+      ? 'உங்கள் விவரங்களை வரைவில் சேர்த்துள்ளேன். இடம் மற்றும் வகையைச் சரிபாருங்கள். இன்னும் புகார் அனுப்பப்படவில்லை.'
+      : category === 'other'
       ? 'Please select a category below and add what happened and where. Review the priority before submitting.'
       : `Suggested category: ${category.replace(/_/g, ' ')}. Priority: ${priority}. Check the draft below and add a landmark.`,
   };
