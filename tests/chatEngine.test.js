@@ -81,7 +81,8 @@ it('uses prior turns with consent and keeps local drafts when the model fails', 
   const messages = [turn('Broken water pipe'), { role: 'assistant', content: 'Where?' }, turn('Near the school')];
   const options = { messages, description: 'Broken water pipe', useModel: true };
   const result = await converse(options, async (url, init) => {
-    const history = JSON.parse(init.body).contents;
+    const { contents: history, systemInstruction } = JSON.parse(init.body);
+    assert.ok(systemInstruction.parts[0].text.includes('current form priority is medium'));
     assert.deepEqual(history.map(entry => entry.role), ['user', 'model', 'user']);
     return Response.json({ candidates: [{ content: { parts: [{ text: 'I added the school.' }] } }] });
   });
@@ -123,4 +124,12 @@ it('uses the rolling Flash-Lite alias for retired models only', async t => {
     return new Response(null, { status: 429 });
   });
   assert.equal(attempts, 1);
+});
+
+it('reads the form priority in both languages without asking the model to reclassify', async () => {
+  for (const [question, label] of [['What is the priority?', 'medium'], ['என்ன முன்னுரிமை?', 'நடுத்தரம்']]) {
+    const result = await converse({ messages: [turn(question)], description: 'Broken water pipe near gate 7', useModel: true });
+    assert.ok(result.reply.startsWith(label));
+    assert.equal(result.report, null);
+  }
 });
