@@ -7,15 +7,15 @@ import { Footer } from './components/layout/Footer';
 
 // Pages
 import { HomePage } from './pages/HomePage';
-import { IssuesPage } from './pages/IssuesPage';
-import { IssueDetailPage } from './pages/IssueDetailPage';
-import { ReportIssuePage } from './pages/ReportIssuePage';
-import { AiChatPage } from './pages/AiChatPage';
-import { TrackIssuePage } from './pages/TrackIssuePage';
-import { TransparencyPage } from './pages/TransparencyPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
+const IssuesPage = React.lazy(() => import('./pages/IssuesPage').then(m => ({ default: m.IssuesPage })));
+const IssueDetailPage = React.lazy(() => import('./pages/IssueDetailPage').then(m => ({ default: m.IssueDetailPage })));
+const ReportIssuePage = React.lazy(() => import('./pages/ReportIssuePage').then(m => ({ default: m.ReportIssuePage })));
+const AiChatPage = React.lazy(() => import('./pages/AiChatPage').then(m => ({ default: m.AiChatPage })));
+const TrackIssuePage = React.lazy(() => import('./pages/TrackIssuePage').then(m => ({ default: m.TrackIssuePage })));
+const TransparencyPage = React.lazy(() => import('./pages/TransparencyPage').then(m => ({ default: m.TransparencyPage })));
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const LoginPage = React.lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
+const RegisterPage = React.lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 
 const NotFoundPage: React.FC = () => (
   <div className="max-w-md mx-auto my-20 text-center p-8 bg-white rounded-2xl border border-slate-200 space-y-4">
@@ -40,6 +40,7 @@ export function App() {
           <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900">
             <Navbar />
             <main className="flex-1">
+              <React.Suspense fallback={<p role="status" className="p-6 text-center">Loading…</p>}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/issues" element={<IssuesPage />} />
@@ -54,6 +55,7 @@ export function App() {
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
+              </React.Suspense>
             </main>
             <Footer />
           </div>

@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useLanguage } from '../i18n/LanguageContext';
 import { api } from '../api/client';
 import type { Issue } from '../types';
-import { CivicMap } from '../components/map/CivicMap';
+import { AuditExample } from './AuditExample';
+const CivicMap = React.lazy(() => import('../components/map/CivicMap').then(m => ({ default: m.CivicMap })));
 import { StatusBadge, CategoryLabel } from '../components/common/Badge';
 import { LoadingSpinner, ErrorBanner } from '../components/common/UIFeedback';
 import {
@@ -31,8 +32,8 @@ export const HomePage: React.FC = () => {
     totalIssues: 0,
     resolvedIssues: 0,
     departmentsCount: 0,
-    auditValid: null as boolean | null,
   });
+  const [audit, setAudit] = useState<boolean | null | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,10 +44,13 @@ export const HomePage: React.FC = () => {
       setIsLoading(true);
       setError(null);
       try {
-        const [issuesRes, deptsRes, auditRes] = await Promise.all([
+        setAudit(undefined);
+        api.get<{ valid: boolean }>('/audit/verify', options).then(result => {
+          if (!controller.signal.aborted) setAudit(result.data?.valid ?? null);
+        }).catch(() => { if (!controller.signal.aborted) setAudit(null); });
+        const [issuesRes, deptsRes] = await Promise.all([
           api.get<{ issues: Issue[] }>('/issues?limit=6', options),
           api.get<{ departments: unknown[] }>('/departments', options),
-          api.get<{ valid: boolean }>('/audit/verify', options).catch(() => null),
         ]);
         if (controller.signal.aborted) return;
         const fetchedIssues = issuesRes.data?.issues || [];
@@ -57,7 +61,6 @@ export const HomePage: React.FC = () => {
           totalIssues: issuesRes.meta?.total || fetchedIssues.length,
           resolvedIssues: fetchedIssues.filter((i) => i.status === 'resolved').length,
           departmentsCount: deptsCount,
-          auditValid: auditRes?.data?.valid ?? null,
         });
       } catch (err: any) {
         if (controller.signal.aborted) return;
@@ -119,6 +122,7 @@ export const HomePage: React.FC = () => {
               {t.btnExploreMap}
             </Link>
           </div>
+          <AuditExample />
         </div>
       </section>
 
@@ -164,8 +168,8 @@ export const HomePage: React.FC = () => {
               <Lock className="w-4 h-4 text-teal-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900 flex items-center gap-1.5">
-              <span>{isLoading ? 'Checking…' : error || stats.auditValid === null ? 'Unavailable' : stats.auditValid ? 'Verified' : 'Discrepancy'}</span>
-              {!error && stats.auditValid === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
+              <span>{error || audit === null ? 'Unavailable' : audit === undefined ? 'Checking…' : audit ? 'Verified' : 'Discrepancy'}</span>
+              {!error && audit === true && <ShieldCheck className="w-5 h-5 text-emerald-600 inline" />}
             </div>
             <span className="text-xs text-slate-500">SHA-256 ledger verification</span>
           </div>
@@ -205,7 +209,7 @@ export const HomePage: React.FC = () => {
 
         {/* Map View */}
         <div className="civic-card-3d rounded-2xl p-2 border border-slate-200">
-          {showMap ? <CivicMap issues={issues} className="h-80 sm:h-96 w-full" /> : (
+          {showMap ? <React.Suspense fallback={<LoadingSpinner message="Loading map…" />}><CivicMap issues={issues} className="h-80 sm:h-96 w-full" /></React.Suspense> : (
             <button className="w-full p-4 font-semibold text-blue-800" onClick={() => setShowMap(true)}>
               Show recent reports on OpenStreetMap
             </button>

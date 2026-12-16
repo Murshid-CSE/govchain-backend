@@ -47,6 +47,28 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
   // -------------------------------------------------------------
   // Journey 1: Public Visitor (Desktop & Mobile Viewports)
   // -------------------------------------------------------------
+  test('Audit demo works before live requests return and stays open after recovery', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    let resume;
+    const gate = new Promise(resolve => { resume = resolve; });
+    try {
+      await page.route('**/api/v1/**', async route => { await gate; await route.continue(); });
+      await page.goto(FRONTEND_URL, { waitUntil: 'domcontentloaded' });
+      await page.locator('summary').filter({ hasText: 'Try the audit demo' }).click();
+      await page.getByText(/The original report is intact/).waitFor();
+      await page.getByRole('button', { name: 'Change title' }).click();
+      await page.getByText(/Change detected/).waitFor();
+      assert.equal(await page.locator('a[href^="/issues/"]').count(), 0);
+      resume();
+      await page.locator('a[href^="/issues/"]').first().waitFor({ timeout: 8000 });
+      await page.getByRole('button', { name: 'Restore original' }).click();
+      await page.getByText(/The original report is intact/).waitFor();
+    } finally {
+      resume();
+      await page.close();
+    }
+  });
+
   test('Unavailable statistics show no false zero and retry recovers', async () => {
     const page = await browser.newPage();
     try {
