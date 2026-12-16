@@ -34,7 +34,13 @@ const weights = new Map([...frequency].map(([word, count]) =>
 ));
 
 function predictCategory(text) {
-  const input = terms(text);
+  // Prefer the reported problem over landmarks such as a bus stop or hospital.
+  const [problem] = text.split(/\b(?:near|opposite|beside|outside|next to)\b/i);
+  const primary = matchExamples(terms(problem));
+  return primary === 'other' ? matchExamples(terms(text)) : primary;
+}
+
+function matchExamples(input) {
   let best = 0;
   let category = 'other';
   // Cosine similarity with binary term frequencies. Input norm is constant for all examples.
