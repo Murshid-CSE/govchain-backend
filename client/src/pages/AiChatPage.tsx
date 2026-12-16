@@ -19,11 +19,21 @@ interface ChatMessage {
 
 export const AiChatPage: React.FC = () => {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
   const navigate = useNavigate();
   const { state } = useLocation();
 
   const saved = state?.chatDraft;
+  const [modelAvailable, setModelAvailable] = useState(false);
+  React.useEffect(() => {
+    api.get<{ gemini: boolean }>('/chat/capabilities')
+      .then(response => setModelAvailable(Boolean(response.data?.gemini)))
+      .catch(() => setModelAvailable(false));
+  }, []);
+  const [useModel, setUseModel] = useState(false);
+  const [mode, setMode] = useState<'local' | 'fallback' | 'gemini'>('local');
+  const tamil = language === 'ta';
+  const say = (en: string, ta: string) => tamil ? ta : en;
   const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
   const log = React.useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(saved?.messages ?? [
@@ -61,22 +71,28 @@ export const AiChatPage: React.FC = () => {
     setError(null);
 
     try {
-      const res = await api.post<ChatIntakeResponse>('/chat/intake', {
-        messages: [{ role: 'user', content: [draftDesc.trim(), userMsg.content].filter(Boolean).join(' ') }],
+      const res = await api.post<{
+        reply: string;
+        mode: 'local' | 'fallback' | 'gemini';
+        report: ChatIntakeResponse | null;
+      }>('/chat/conversation', {
+        messages: nextMessages.slice(1).slice(-11),
+        language: /[\u0b80-\u0bff]/.test(userMsg.content) ? 'ta' : language,
+        description: draftDesc.trim(),
+        useModel,
       });
-
-      if (res.data) {
-        const assistantMsg: ChatMessage = {
-          role: 'assistant',
-          content: res.data.assistantReply,
-        };
-        setMessages([...nextMessages, assistantMsg]);
-        setIntakeResult(res.data);
-
-        // Pre-fill editable draft
-        if (!intakeResult || draftTitle === intakeResult.draftReport.title) setDraftTitle(res.data.draftReport.title);
-        setDraftDesc(res.data.draftReport.description);
-        if (!intakeResult || draftCategory === intakeResult.draftReport.suggestedCategory) setDraftCategory(res.data.draftReport.suggestedCategory);
+      if (!res.data) throw new Error('No response from the assistant.');
+      const { reply, report, mode } = res.data;
+      setMode(mode);
+      if (/[\u0b80-\u0bff]/.test(userMsg.content)) setLanguage('ta');
+      setMessages([...nextMessages, { role: 'assistant', content: reply }]);
+      if (report) {
+        setIntakeResult(report);
+        if (!intakeResult || draftTitle === intakeResult.draftReport.title) setDraftTitle(report.draftReport.title);
+        setDraftDesc(report.draftReport.description);
+        if (!intakeResult || draftCategory === intakeResult.draftReport.suggestedCategory) {
+          setDraftCategory(report.draftReport.suggestedCategory);
+        }
       }
     } catch (err: any) {
       setMessages(messages);
@@ -131,18 +147,41 @@ export const AiChatPage: React.FC = () => {
             {t.navChat}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Draft a public report. Leave out private details.
+            {say('Draft a public report. Leave out private details.', 'பொதுப் புகாரில் தனிப்பட்ட தகவல்களைத் தவிர்க்கவும்.')}
           </p>
         </div>
         <div className="inline-flex items-center px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold">
-          Local text classifier · Rule-based priority
+          {mode === 'gemini' ? 'Gemini' : say('Local text classifier', 'உள்ளூர் வகைப்படுத்தி')}
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <div className="flex rounded-xl border border-slate-300 p-1 bg-white">
+          {(['en', 'ta'] as const).map(lang => (
+            <button key={lang} type="button" aria-pressed={language === lang}
+              className={`rounded-lg px-3 py-2 font-medium ${language === lang ? 'bg-indigo-600 text-white' : 'text-slate-700'}`}
+              onClick={() => setLanguage(lang)}>{lang === 'ta' ? 'தமிழ்' : 'English'}</button>
+          ))}
+        </div>
+        {modelAvailable && <label className="flex items-center gap-2 text-slate-700">
+          <input type="checkbox" checked={useModel} disabled={isLoading}
+            onChange={event => { setUseModel(event.target.checked); setMode('local'); }} />
+          {say('Use Gemini for replies', 'Gemini மூலம் பதில் பெறவும்')}
+        </label>}
+        <Link to="/track" className="text-indigo-700 underline">{say('Track a report', 'புகாரின் நிலை')}</Link>
+      </div>
+      {useModel && <p className="text-xs text-slate-600" role="status">
+        {mode === 'fallback'
+          ? say('Gemini is unavailable. Local guidance is active.', 'Gemini கிடைக்கவில்லை. உள்ளூர் வழிகாட்டல் செயல்படுகிறது.')
+          : say('Recent chat messages may be sent to Google and used to improve its services. Omit private details.',
+            'சமீபத்திய செய்திகள் Google சேவைகளை மேம்படுத்தப் பயன்படுத்தப்படலாம். தனிப்பட்ட தகவல்களைப் பகிர வேண்டாம்.')}
+      </p>}
       {messages.length > 1 && (
         <button type="button" className="text-sm font-semibold text-indigo-700" disabled={isLoading || isSubmittingOfficial}
           onClick={() => {
             setMessages(messages.slice(0, 1));
+            setMode('local');
+            setUseModel(false);
             setIntakeResult(null);
             setDraftTitle('');
             setDraftDesc('');
@@ -151,7 +190,7 @@ export const AiChatPage: React.FC = () => {
             setError(null);
             setSubmissionId(crypto.randomUUID());
             navigate('/chat', { replace: true });
-          }}>Start a new report</button>
+          }}>{say('Start a new report', 'புதிய உரையாடல்')}</button>
       )}
       {error && !intakeResult && (
         <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
@@ -160,7 +199,7 @@ export const AiChatPage: React.FC = () => {
       )}
 
       {/* Main Chat Conversation Container */}
-      <div className="civic-card-3d rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[320px]">
+      <div className="civic-card-3d rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[clamp(330px,48vh,540px)]">
         {/* Messages Scroll Area */}
         <div ref={log} role="log" className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
           {messages.map((msg, index) => (
@@ -176,13 +215,13 @@ export const AiChatPage: React.FC = () => {
                 </div>
               )}
               <div
-                className={`min-w-0 break-words max-w-xl rounded-2xl p-4 text-xs sm:text-sm leading-relaxed shadow-sm ${
+                className={`whitespace-pre-wrap min-w-0 break-words max-w-xl rounded-2xl p-4 text-xs sm:text-sm leading-relaxed shadow-sm ${
                   msg.role === 'user'
                     ? 'bg-blue-600 text-white rounded-tr-none'
                     : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'
                 }`}
               >
-                {msg.content}
+                {index === 0 ? say(msg.content, 'வணக்கம்! உங்கள் பகுதியில் என்ன பிரச்சினை? புகாரை உருவாக்கவும் அதன் நிலையை அறியவும் உதவுகிறேன்.') : msg.content}
               </div>
             </div>
           ))}
@@ -190,7 +229,7 @@ export const AiChatPage: React.FC = () => {
           {isLoading && (
             <div className="flex items-center gap-2 text-xs text-slate-400 italic">
               <Sparkles className="w-3.5 h-3.5 animate-spin text-indigo-500" />
-              <span>Analyzing problem statement and assessing priority...</span>
+              <span>{say('Preparing a reply…', 'பதில் தயாராகிறது…')}</span>
             </div>
           )}
         </div>
@@ -201,10 +240,10 @@ export const AiChatPage: React.FC = () => {
             type="text"
             value={inputText}
             aria-label="Describe a civic issue"
-            maxLength={Math.max(0, 2000 - draftDesc.trim().length - 1)}
+            maxLength={2000}
             disabled={isLoading || isSubmittingOfficial}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Type your civic issue description in plain language..."
+            placeholder={say('Describe a civic issue or ask a question', 'உங்கள் கேள்வியை எழுதுங்கள்')}
             className="min-w-0 flex-1 px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button
@@ -213,7 +252,7 @@ export const AiChatPage: React.FC = () => {
             className="inline-flex items-center px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 transition"
           >
             <Send className="w-4 h-4 mr-1.5" />
-            Send
+            {say('Send', 'அனுப்பு')}
           </button>
         </form>
       </div>
@@ -225,11 +264,11 @@ export const AiChatPage: React.FC = () => {
             <div className="flex items-center space-x-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" />
               <h3 className="text-base font-bold text-slate-900">
-                Review your draft
+                {say('Review your draft', 'வரைவைச் சரிபார்க்கவும்')}
               </h3>
             </div>
             <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-              Unpublished
+              {say('Unpublished', 'வெளியிடப்படவில்லை')}
             </span>
           </div>
 
@@ -260,7 +299,9 @@ export const AiChatPage: React.FC = () => {
           {/* Priority explanation notice */}
           <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 space-y-1">
             <span className="font-bold">
-              Priority Suggestion: {intakeResult.draftReport.suggestedPriority.toUpperCase()}
+              {say('Suggested priority', 'பரிந்துரைக்கப்பட்ட முன்னுரிமை')} · {tamil
+                ? { low: 'குறைவு', medium: 'நடுத்தரம்', high: 'அதிகம்', critical: 'அவசரம்' }[intakeResult.draftReport.suggestedPriority]
+                : intakeResult.draftReport.suggestedPriority.toUpperCase()}
             </span>
             <p className="text-indigo-800 leading-relaxed">
               {intakeResult.draftReport.priorityExplanation}
@@ -271,7 +312,7 @@ export const AiChatPage: React.FC = () => {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                Proposed Title
+                {say('Proposed Title', 'தலைப்பு')}
               </label>
               <input
                 type="text"
@@ -298,26 +339,26 @@ export const AiChatPage: React.FC = () => {
                   <option value="street_lights">{t.catStreetLights}</option>
                   <option value="unsafe_construction">{t.catUnsafeConstruction}</option>
                   <option value="corruption">{t.catCorruption}</option>
-                  <option value="noise">Noise</option>
-                  <option value="encroachment">Encroachment</option>
-                  <option value="education">Education</option>
-                  <option value="healthcare">Healthcare</option>
-                  <option value="environment">Environment</option>
-                  <option value="transport">Transport</option>
-                  <option value="public_facilities">Public facilities</option>
+                  <option value="noise">{say('Noise', 'சத்தம்')}</option>
+                  <option value="encroachment">{say('Encroachment', 'ஆக்கிரமிப்பு')}</option>
+                  <option value="education">{say('Education', 'கல்வி')}</option>
+                  <option value="healthcare">{say('Healthcare', 'சுகாதாரம்')}</option>
+                  <option value="environment">{say('Environment', 'சுற்றுச்சூழல்')}</option>
+                  <option value="transport">{say('Transport', 'போக்குவரத்து')}</option>
+                  <option value="public_facilities">{say('Public facilities', 'பொது வசதிகள்')}</option>
                   <option value="other">{t.catOther}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Location / Landmark
+                  {say('Location / Landmark', 'இடம் / அடையாளம்')}
                 </label>
                 <input
                   type="text"
                   aria-label="Landmark" maxLength={500} value={draftLocation}
                   onChange={(e) => setDraftLocation(e.target.value)}
-                  placeholder="Specify street or landmark name"
+                  placeholder={say('Specify street or landmark name', 'தெரு அல்லது அடையாளம்')}
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -325,7 +366,7 @@ export const AiChatPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                Description
+                {say('Description', 'விவரம்')}
               </label>
               <textarea
                 rows={3}
@@ -346,7 +387,7 @@ export const AiChatPage: React.FC = () => {
           {/* Final Submit Action */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
             <Link to="/report" className="text-xs font-semibold text-slate-600 hover:underline">
-              Switch to Standard Manual Form
+              {say('Switch to Standard Manual Form', 'சாதாரண புகார் படிவம்')}
             </Link>
 
             <button
@@ -355,7 +396,7 @@ export const AiChatPage: React.FC = () => {
               onClick={handleConfirmAndSubmit}
               className="inline-flex items-center px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 disabled:opacity-50 transition"
             >
-              {isSubmittingOfficial ? 'Publishing Report...' : user ? 'Confirm and publish report' : 'Sign in to continue'}
+              {isSubmittingOfficial ? 'Publishing Report...' : user ? say('Confirm and publish report', 'உறுதி செய்து வெளியிடவும்') : say('Sign in to continue', 'தொடர உள்நுழையவும்')}
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </button>
           </div>

@@ -312,6 +312,12 @@ describe('GovChain Real Browser End-to-End Suite (Chromium)', () => {
     // Verify accurate disclosure copy
     await page.getByText('Local text classifier').waitFor({ state: 'visible', timeout: 5000 });
 
+    await page.getByLabel('Describe a civic issue').fill('வணக்கம்');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('log').getByText(/புகாரின் நிலையை/).waitFor();
+    assert.equal(await page.getByLabel('Report title').count(), 0);
+    await page.getByRole('button', { name: 'English', exact: true }).last().click();
+
     // Enter message into plain language input
     const chatInput = page.locator('input[placeholder*="civic issue"]').first();
     await chatInput.fill('Dangerous open live electric wire sparking near hospital entrance after storm');
