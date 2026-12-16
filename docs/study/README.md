@@ -1,5 +1,7 @@
 # GovChain engineering stack
 
+[Start the step-by-step build guide](BUILD-GUIDE.md)
+
 [Track a sample report](https://govchain-self.vercel.app/track/ISS-2026-24968183676) · [Source](https://github.com/Murshid-CSE/govchain-backend)
 
 | Area | Implementation |
