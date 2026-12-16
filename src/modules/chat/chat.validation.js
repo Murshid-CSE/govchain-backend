@@ -4,9 +4,9 @@ const chatIntakeSchema = z.object({
   messages: z.array(
     z.object({
       role: z.enum(['user', 'assistant']),
-      content: z.string().min(1).max(2000),
+      content: z.string().trim().min(1).max(2000),
     })
-  ).min(1, 'At least one message is required'),
+  ).min(1).max(40).refine(history => history.some(message => message.role === 'user'), 'Describe the issue first'),
 });
 
 module.exports = { chatIntakeSchema };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { ShieldCheck, LogIn, AlertCircle } from 'lucide-react';
@@ -8,6 +8,7 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,7 +21,8 @@ export const LoginPage: React.FC = () => {
     setError(null);
     try {
       await login(email.trim(), password);
-      navigate('/dashboard');
+      if (state?.chatDraft) navigate('/chat', { replace: true, state });
+      else navigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Login failed. Please verify your credentials.');
     } finally {
@@ -89,7 +91,7 @@ export const LoginPage: React.FC = () => {
 
         <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-500">
           Don't have an account?{' '}
-          <Link to="/register" className="font-semibold text-blue-600 hover:underline">
+          <Link state={state} to="/register" className="font-semibold text-blue-600 hover:underline">
             Register as a citizen
           </Link>
         </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { ShieldCheck, UserPlus, AlertCircle } from 'lucide-react';
@@ -8,6 +8,7 @@ export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -29,7 +30,8 @@ export const RegisterPage: React.FC = () => {
 
     try {
       await register(name.trim(), email.trim(), password, phone.trim() || undefined);
-      navigate('/dashboard');
+      if (state?.chatDraft) navigate('/chat', { replace: true, state });
+      else navigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please check inputs.');
     } finally {
@@ -126,7 +128,7 @@ export const RegisterPage: React.FC = () => {
 
         <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-500">
           Already registered?{' '}
-          <Link to="/login" className="font-semibold text-blue-600 hover:underline">
+          <Link state={state} to="/login" className="font-semibold text-blue-600 hover:underline">
             Sign in to existing account
           </Link>
         </div>
