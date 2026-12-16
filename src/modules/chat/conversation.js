@@ -25,8 +25,7 @@ function localAnswer(text, tamil, draft) {
 }
 
 async function generateReply(messages, tamil, request) {
-  const model = 'gemini-3.1-flash-lite';
-  const response = await request('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+  const options = {
     method: 'POST',
     signal: AbortSignal.timeout(12000),
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
@@ -35,6 +34,7 @@ async function generateReply(messages, tamil, request) {
         'You are GovChain, a civic help assistant. Reply in ' + (tamil ? 'natural Tamil script' : 'plain English') + '.',
         'Use the conversation to answer briefly. Ask one relevant follow-up when information is missing.',
         'Help with civic problems, drafting, attachments through the manual report form, or tracking with an ISS number.',
+        'Keep chat replies separate from the draft. Suggest edits in chat and never claim to have edited the form.',
         'You cannot submit, verify, contact authorities or look up live status. Never claim to have acted.',
         'A citizen must review the separate draft, sign in and confirm publication. Avoid requesting personal information.',
         'Use plain text, no markup. For unrelated requests explain the civic scope.'
@@ -44,7 +44,16 @@ async function generateReply(messages, tamil, request) {
       })),
       generationConfig: { maxOutputTokens: 512, temperature: 0.35, thinkingConfig: { thinkingLevel: 'minimal' } },
     }),
-  });
+  };
+  // Only retry retired or missing models. Quota errors stay on the local path.
+  const primary = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const endpoint = model => 'https://generativelanguage.googleapis.com/v1beta/models/' +
+    encodeURIComponent(model) + ':generateContent';
+  let response = await request(endpoint(primary), options);
+  const successor = 'gemini-flash-lite-latest';
+  if ([404, 410].includes(response.status) && primary !== successor) {
+    response = await request(endpoint(successor), options);
+  }
   if (!response.ok) throw new Error('Model unavailable');
   const parts = (await response.json()).candidates?.[0]?.content?.parts || [];
   const answer = parts.filter(part => !part.thought).map(part => part.text).join('').trim();
@@ -60,7 +69,9 @@ async function converse({ messages, language, description, useModel }, request =
   }
   const previous = description && /priority|why|ஏன்|முன்னுரிமை/i.test(text) ? await processIntakeConversation([{ role: 'user', content: description }], tamil) : null;
   const answer = localAnswer(text, tamil, previous?.draftReport);
-  const question = /[?？]$/.test(text) || /^(what|when|where|can |do |is |why |tell me|who )/i.test(text);
+  const question = /[?？]/.test(text)
+    || /^(what|which|when|where|can|could|would|will|did|do|does|is|are|why|tell me|who|please|translate|rewrite|summarize|explain|make it|draft a)\b/i.test(text)
+    || /எத்தனை|என்ன சொன்னேன்|எப்போது|எங்கே|எந்த |மொழிபெயர்|சுருக்கி|விளக்கவும்|எழுதவும்/.test(text);
   const combined = [description, text].filter(Boolean).join(' ');
   let report = null;
   if (!answer && !question && combined.length <= 2000) {

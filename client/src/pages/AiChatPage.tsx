@@ -24,12 +24,19 @@ export const AiChatPage: React.FC = () => {
   const { state } = useLocation();
 
   const saved = state?.chatDraft;
-  const [modelAvailable, setModelAvailable] = useState(false);
+  const [connection, setConnection] = useState<'loading' | 'ready' | 'local' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
   React.useEffect(() => {
-    api.get<{ gemini: boolean }>('/chat/capabilities')
-      .then(response => setModelAvailable(Boolean(response.data?.gemini)))
-      .catch(() => setModelAvailable(false));
-  }, []);
+    const controller = new AbortController();
+    api.get<{ gemini: boolean }>('/chat/capabilities', { signal: controller.signal })
+      .then(response => {
+        if (!controller.signal.aborted) setConnection(response.data?.gemini ? 'ready' : 'local');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConnection('error');
+      });
+    return () => controller.abort();
+  }, [attempt]);
   const [useModel, setUseModel] = useState(false);
   const [mode, setMode] = useState<'local' | 'fallback' | 'gemini'>('local');
   const tamil = language === 'ta';
@@ -163,7 +170,18 @@ export const AiChatPage: React.FC = () => {
               onClick={() => setLanguage(lang)}>{lang === 'ta' ? 'தமிழ்' : 'English'}</button>
           ))}
         </div>
-        {modelAvailable && <label className="flex items-center gap-2 text-slate-700">
+        {connection === 'loading' && (
+          <span role="status" className="text-slate-600">
+            {say('Connecting to the assistant. The first visit may take a minute.', 'இணைக்கிறது. முதல் முறை ஒரு நிமிடம் ஆகலாம்.')}
+          </span>
+        )}
+        {connection === 'error' && (
+          <button type="button" className="text-indigo-700 underline" onClick={() => {
+            setConnection('loading');
+            setAttempt(value => value + 1);
+          }}>{say('Retry assistant connection', 'மீண்டும் இணைக்கவும்')}</button>
+        )}
+        {connection === 'ready' && <label className="flex items-center gap-2 text-slate-700">
           <input type="checkbox" checked={useModel} disabled={isLoading}
             onChange={event => { setUseModel(event.target.checked); setMode('local'); }} />
           {say('Use Gemini for replies', 'Gemini மூலம் பதில் பெறவும்')}

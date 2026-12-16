@@ -92,3 +92,35 @@ it('uses prior turns with consent and keeps local drafts when the model fails', 
   const local = await converse({ ...options, useModel: false }, () => assert.fail('Unexpected provider call'));
   assert.equal(local.mode, 'local');
 });
+
+it('keeps follow-up questions and rewriting requests out of the published description', async () => {
+  for (const question of ['Which gate did I mention? Answer with the gate number.', 'Rewrite that in Tamil', 'எத்தனை நாட்கள் என்று சொன்னேன்']) {
+    const result = await converse({ messages: [turn(question)], description: 'A pipe burst near gate 7.' });
+    assert.equal(result.report, null);
+  }
+});
+
+it('uses the rolling Flash-Lite alias for retired models only', async t => {
+  const previous = process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  process.env.GEMINI_API_KEY = 'mock';
+  const calls = [];
+  const options = { messages: [turn('How can I track a report?')], useModel: true };
+  const result = await converse(options, async url => {
+    calls.push(url);
+    if (calls.length === 1) return new Response(null, { status: 404 });
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'Use your tracking ID.' }] } }] });
+  });
+  assert.equal(result.mode, 'gemini');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /gemini-flash-lite-latest:generateContent$/);
+  let attempts = 0;
+  await converse(options, async () => {
+    attempts++;
+    return new Response(null, { status: 429 });
+  });
+  assert.equal(attempts, 1);
+});
