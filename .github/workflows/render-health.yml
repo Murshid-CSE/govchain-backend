@@ -1,0 +1,23 @@
+name: GovChain Render health
+
+on:
+  schedule:
+    # Leave room for a delayed run or one missed slot before Render's 15-minute idle timeout.
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  liveness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify the production API responds
+        run: |
+          set -o pipefail
+          # Use liveness so routine checks don't keep the free Neon database running.
+          curl --fail --silent --show-error --max-time 85 \
+            --write-out '%{stderr}HTTP %{response_code} in %{time_total}s\n' \
+            https://govchain-api-ucoc.onrender.com/api/v1/health \
+            | jq --exit-status '.success == true and .data.status == "healthy"'

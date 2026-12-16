@@ -57,10 +57,22 @@ async function generateReply(messages, tamil, request, priority) {
   if ([404, 410].includes(response.status) && primary !== successor) {
     response = await request(endpoint(successor), options);
   }
-  if (!response.ok) throw new Error('Model unavailable');
+  if (!response.ok) {
+    const error = (await response.json().catch(() => null))?.error;
+    const reason = error?.details?.find(detail => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
+    const knownReasons = ['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_EXPIRED', 'SERVICE_DISABLED', 'BILLING_DISABLED'];
+    console.warn('Gemini request failed', {
+      status: response.status,
+      reason: knownReasons.includes(reason) ? reason : undefined,
+    });
+    throw new Error('Model unavailable');
+  }
   const parts = (await response.json()).candidates?.[0]?.content?.parts || [];
   const answer = parts.filter(part => !part.thought).map(part => part.text).join('').trim();
-  if (!answer || (tamil && !/[\u0b80-\u0bff]/.test(answer))) throw new Error('No usable reply');
+  if (!answer || (tamil && !/[\u0b80-\u0bff]/.test(answer))) {
+    console.warn('Gemini returned no usable reply', { language: tamil ? 'ta' : 'en' });
+    throw new Error('No usable reply');
+  }
   return answer.slice(0, 2000);
 }
 
