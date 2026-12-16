@@ -1,0 +1,27 @@
+{
+  "event": {
+    "action": "issue.created",
+    "details": {
+      "status": "reported",
+      "title": "Broken streetlight"
+    },
+    "entityId": "DEMO-01",
+    "entityType": "issue",
+    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "timestamp": "2026-01-01T10:00:00.000Z",
+    "userId": null,
+    "version": 2
+  },
+  "next": {
+    "action": "issue.updated",
+    "details": {
+      "status": "in_progress"
+    },
+    "entityId": "DEMO-01",
+    "entityType": "issue",
+    "prevHash": "16e2abe73ca0ccde4bee0bbb9a6e477b7ab64e0c8ec35acfd137d33658f92682",
+    "timestamp": "2026-01-01T11:00:00.000Z",
+    "userId": null,
+    "version": 2
+  }
+}
